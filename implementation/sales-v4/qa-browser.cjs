@@ -13,7 +13,7 @@ const {chromium}=require('../../tests/integration/node_modules/playwright');
   await page.addScriptTag({path:path.resolve('qa/sheetjs-0.20.3.js')});
   await page.evaluate(()=>{
    window.currentUser={id:'lead'};window.currentProfile={role:'manager',active:true};window.isManager=()=>currentProfile.role==='manager';window.salesFinanceOpen=()=>{};window.v13Go=route=>window.salesV4Navigate(route);
-   const tables={salary_clients:[{id:'c',client_name:'Лагерь QA',active:true}],salary_contracts:[{id:'k',client_id:'c',status:'active',contract_number:'TEST',signed_date:'2020-01-01'}],salary_client_products:[{id:'p',contract_id:'k',client_id:'c',product_type:'campbox',active:true}],sales_v4_billing_terms:[],sales_v4_client_crm:[],sales_v4_product_status:[],sales_finance_charges:[],salary_payments:[],sales_v4_closed_months:[]};
+   const tables={salary_clients:[{id:'c',client_name:'Лагерь QA',active:true}],salary_contracts:[{id:'k',client_id:'c',status:'active',contract_number:'TEST',signed_date:'2020-01-01'}],salary_client_products:[{id:'p',contract_id:'k',client_id:'c',product_type:'campbox',active:true}],sales_v4_billing_terms:[],sales_v4_client_crm:[],sales_v4_product_status:[],sales_finance_charges:[{id:'ch',contract_id:'k',month:'2026-11-01',product_type:'campbox',amount:100,due_date:'2026-11-20'}],salary_payments:[{id:'pay',contract_id:'k',client_id:'c',product_type:'campbox',payment_date:'2026-11-10',amount:40,status:'confirmed',event_type:'payment'}],sales_v4_closed_months:[]};
    let doc;
    window.sb={
     from(name){let rows=[...(tables[name]||[])],single=false;const q={select(){return q},order(){return q},range(a,b){rows=rows.slice(a,b+1);return q},eq(k,v){rows=rows.filter(r=>r[k]===v);return q},maybeSingle(){single=true;return q},upsert(x){tables[name]=[x];rows=[x];return q},then(a,b){return Promise.resolve({data:single?rows[0]||null:rows,error:null}).then(a,b)}};return q;},
@@ -26,7 +26,7 @@ const {chromium}=require('../../tests/integration/node_modules/playwright');
   });
   await page.addScriptTag({path:path.resolve('sales-v4.js')});
   await page.evaluate(()=>v13Go('v4-overview'));
-  const panel=page.locator('#salesV4Panel');await panel.getByText('Активные лагеря',{exact:true}).waitFor();
+  const panel=page.locator('#salesV4Panel');await panel.getByText('Активные лагеря',{exact:true}).waitFor();await panel.getByRole('button',{name:'Карточка',exact:true}).click();const finDlg=page.getByRole('dialog',{name:'Лагерь QA'});await finDlg.getByText('Принёс за всё время',{exact:true}).waitFor();await finDlg.getByRole('heading',{name:'История поступлений'}).waitFor();await finDlg.getByRole('button',{name:'Закрыть'}).click();await finDlg.waitFor({state:'detached'});
   await page.evaluate(()=>v13Go('finance'));await panel.getByRole('button',{name:'Реестры начислений'}).click();assert.equal(await panel.locator('xpath=..').getAttribute('id'),'v13-finance');assert.equal(await panel.getByRole('button',{name:'Продукты и CRM'}).count(),0);
   await panel.getByRole('button',{name:'Открыть / сформировать черновик'}).click();
   await panel.getByRole('button',{name:'Скачать Excel'}).waitFor();

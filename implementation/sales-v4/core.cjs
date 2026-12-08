@@ -53,7 +53,31 @@ function salesV4Core(){
     for(const o of overrides){if(!productCodes.includes(o.product_type)||!productStates.includes(o.status))throw Error('Invalid product status');const key=o.client_id+'|'+o.product_type;if(explicit.has(key))throw Error('Duplicate product status');explicit.set(key,o.status)}
     return clients.map(c=>({client_id:c.id,client_name:c.client_name,active:c.active,products:Object.fromEntries(productCodes.map(p=>{const key=c.id+'|'+p;return [p,explicit.get(key)||cells.get(key)||'unknown']}))}));
   }
-  return {monthBounds,rateAmount,planMonth,previewCorrections,productMatrix,productCodes,productStates};
+  // Read-only management model; never allocate across contracts or products.
+  function financeSnapshot({clients,contracts,charges,payments,asOf,period}){
+    if(!isoDay(asOf))throw Error('Invalid report date');
+    const {start,end}=monthBounds(period),cutoff=asOf<end?asOf:new Date(new Date(end+'T00:00:00Z').getTime()-86400000).toISOString().slice(0,10);
+    if(cutoff<start)throw Error('Future reporting month');
+    const fields=['charged','received','periodCharged','periodReceived','debt','overdue','noDue','unallocated','chargeCount','paymentCount'];
+    const zero=()=>Object.fromEntries(fields.map(k=>[k,0])),add=(a,b)=>{for(const k of fields)a[k]+=b[k];return a};
+    const amount=v=>{if(v===null||v===''||!Number.isFinite(Number(v)))throw Error('Invalid financial amount');return money(Math.round(Number(v)*100))};
+    const cm=new Map(contracts.map(c=>[c.id,c])),groups=new Map(),rows=new Map(clients.map(c=>[c.id,{...zero(),client_id:c.id,client_name:c.client_name,active:c.active,products:{},contracts:{},chargeRows:[],paymentRows:[]}]));
+    const total=zero(),products={},issues={unmatched:0};
+    const group=(id,code)=>{const key=id+'|'+code;if(!groups.has(key))groups.set(key,{...zero(),contract_id:id,product_type:code,charges:[],payments:[]});return groups.get(key)};
+    for(const c of charges){if(!isoDay(c.month)||c.month>cutoff)continue;if(!cm.has(c.contract_id)){issues.unmatched++;continue}const g=group(c.contract_id,c.product_type),v=amount(c.amount);g.charges.push({...c,cents:v});g.charged+=v;g.chargeCount++;if(c.month>=start)g.periodCharged+=v;}
+    for(const p of payments){if(p.event_type!=='payment'||!['confirmed','paid'].includes(p.status)||!isoDay(p.payment_date)||p.payment_date>cutoff)continue;if(!cm.has(p.contract_id)||cm.get(p.contract_id).client_id!==p.client_id){issues.unmatched++;continue}const g=group(p.contract_id,p.product_type),v=amount(p.amount);g.payments.push({...p,cents:v});g.received+=v;g.paymentCount++;if(p.payment_date>=start)g.periodReceived+=v;}
+    for(const g of groups.values()){
+      const c=cm.get(g.contract_id),r=rows.get(c.client_id);if(!r){issues.unmatched++;continue}
+      const first=g.charges.reduce((m,x)=>!m||x.month<m?x.month:m,null);
+      let available=first?g.payments.filter(p=>p.payment_date>=first).reduce((s,p)=>s+p.cents,0):0;
+      const before=g.received-available;
+      for(const ch of g.charges.sort((a,b)=>(a.due_date||a.month).localeCompare(b.due_date||b.month)||a.id.localeCompare(b.id))){const applied=Math.min(ch.cents,available);available-=applied;ch.remaining=ch.cents-applied;g.debt+=ch.remaining;if(!ch.due_date)g.noDue+=ch.remaining;else if(ch.due_date<cutoff)g.overdue+=ch.remaining;}
+      g.unallocated=before+available;
+      add(total,g);add(r,g);add(products[g.product_type]??=zero(),g);add(r.products[g.product_type]??=zero(),g);add(r.contracts[g.contract_id]??=zero(),g);r.chargeRows.push(...g.charges);r.paymentRows.push(...g.payments);
+    }
+    return {period,cutoff,total,products,clients:[...rows.values()],issues};
+  }
+  return {monthBounds,rateAmount,planMonth,previewCorrections,productMatrix,productCodes,productStates,financeSnapshot};
 }
 const api=salesV4Core();
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
