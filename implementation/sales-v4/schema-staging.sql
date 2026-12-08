@@ -36,6 +36,16 @@ create table public.sales_v4_registers (
  created_at timestamptz not null default now(),
  created_by uuid references auth.users(id)
 );
+create table public.sales_v4_register_revisions (
+ revision bigint generated always as identity primary key,
+ month date not null references public.sales_v4_registers(month) on delete restrict,
+ version uuid not null unique,
+ parent_version uuid not null,
+ payload jsonb not null check(jsonb_typeof(payload)='object'),
+ changes jsonb not null check(jsonb_typeof(changes)='array'),
+ created_at timestamptz not null default now(),
+ created_by uuid references auth.users(id)
+);
 create table public.sales_v4_audit (
  id bigint generated always as identity primary key,
  entity text not null, action text not null,
@@ -55,12 +65,12 @@ revoke all on function sales_v4_private.audit_change() from public,anon,authenti
 do $$
 declare t text;
 begin
- foreach t in array array['sales_v4_billing_terms','sales_v4_client_crm','sales_v4_product_status','sales_v4_registers','sales_v4_audit'] loop
+ foreach t in array array['sales_v4_billing_terms','sales_v4_client_crm','sales_v4_product_status','sales_v4_registers','sales_v4_register_revisions','sales_v4_audit'] loop
   execute format('alter table public.%I enable row level security',t);
   execute format('revoke all on public.%I from public,anon,authenticated',t);
   execute format('grant select on public.%I to authenticated',t);
   execute format('create policy manager_read on public.%I for select to authenticated using ((select public.is_manager()))',t);
-  if t not in ('sales_v4_audit') then
+  if t not in ('sales_v4_audit','sales_v4_registers','sales_v4_register_revisions') then
    execute format('grant insert on public.%I to authenticated',t);
    execute format('create policy manager_insert on public.%I for insert to authenticated with check ((select public.is_manager()))',t);
    execute format('create trigger v4_audit after insert or update on public.%I for each row execute function sales_v4_private.audit_change()',t);
@@ -72,16 +82,16 @@ begin
  end loop;
 end $$;
 -- Draft creation is atomic and idempotent. Only closed months; no ledger writes.
-create function public.sales_v4_generate_register(p_month date) returns jsonb
-language plpgsql security invoker set search_path='' as $$
+create function sales_v4_private.generate_register(p_month date) returns jsonb
+language plpgsql security definer set search_path='' as $$
 declare v uuid:=gen_random_uuid(); result jsonb; last_day date; m text;
 begin
- if current_user <> 'postgres' and not coalesce(public.is_manager(),false) then raise exception 'Forbidden' using errcode='42501'; end if;
+ if not (session_user='postgres' and auth.uid() is null) and not coalesce(public.is_manager(),false) then raise exception 'Forbidden' using errcode='42501'; end if;
  if p_month is null or extract(day from p_month)<>1 or p_month>=date_trunc('month',now() at time zone 'Europe/Moscow')::date then raise exception 'Only closed months are supported'; end if;
  last_day:=(p_month+interval '1 month')::date; m:=to_char(p_month,'YYYY-MM');
  perform pg_advisory_xact_lock(hashtext('sales_v4_register:'||m));
  select payload into result from public.sales_v4_registers where month=p_month;
- if found then return result; end if;
+ if found then return coalesce((select payload from public.sales_v4_register_revisions where month=p_month order by revision desc limit 1),result); end if;
  with candidates as (
  select c.id contract_id,c.client_id,t.type,t.minimum_cents,t.vat_bps,
  case
@@ -107,8 +117,69 @@ begin
  insert into public.sales_v4_registers(month,version,payload,created_by) values(p_month,v,result,auth.uid());
  return result;
 end $$;
+-- The private functions are the only application path to register inserts.
+grant usage on schema sales_v4_private to authenticated;
+revoke all on function sales_v4_private.generate_register(date) from public,anon,authenticated;
+grant execute on function sales_v4_private.generate_register(date) to authenticated;
+create function public.sales_v4_generate_register(p_month date) returns jsonb
+language sql security invoker set search_path='' as $
+ select sales_v4_private.generate_register(p_month)
+$;
 revoke all on function public.sales_v4_generate_register(date) from public,anon,authenticated;
 grant execute on function public.sales_v4_generate_register(date) to authenticated;
+
+create function sales_v4_private.apply_corrections(p_month date,p_version uuid,p_changes jsonb) returns jsonb
+language plpgsql security definer set search_path='' as $
+declare old_doc jsonb; new_doc jsonb; new_version uuid:=gen_random_uuid(); change_count integer; found_count integer; m text;
+begin
+ if auth.uid() is null or not coalesce(public.is_manager(),false) then raise exception 'Forbidden' using errcode='42501'; end if;
+ if p_month is null or extract(day from p_month)<>1 or p_version is null or p_changes is null or jsonb_typeof(p_changes)<>'array' then raise exception 'Invalid input'; end if;
+ change_count:=jsonb_array_length(p_changes);
+ if change_count<1 or change_count>10000 then raise exception 'Invalid correction count'; end if;
+ m:=to_char(p_month,'YYYY-MM');
+ perform pg_advisory_xact_lock(hashtext('sales_v4_register:'||m));
+ select payload into old_doc from public.sales_v4_registers where month=p_month;
+ if not found then raise exception 'Register not found'; end if;
+ old_doc:=coalesce((select payload from public.sales_v4_register_revisions where month=p_month order by revision desc limit 1),old_doc);
+ if old_doc->>'version' is distinct from p_version::text then raise exception 'Register version changed; export again'; end if;
+ if exists(select 1 from jsonb_array_elements(p_changes) x
+  where jsonb_typeof(x) is distinct from 'object'
+  or jsonb_typeof(x->'contract_id') is distinct from 'string'
+  or jsonb_typeof(x->'reason') is distinct from 'string'
+  or length(btrim(x->>'reason')) not between 1 and 2000
+  or jsonb_typeof(x->'new_base_cents') is distinct from 'number'
+  or jsonb_typeof(x->'old_base_cents') is distinct from 'number'
+ ) then raise exception 'Invalid correction fields'; end if;
+ if exists(select 1 from jsonb_array_elements(p_changes) x
+ where (x->>'new_base_cents')::numeric not between 0 and 99999999999999
+ or trunc((x->>'new_base_cents')::numeric)<>(x->>'new_base_cents')::numeric
+ or (x->>'new_base_cents')::numeric=(x->>'old_base_cents')::numeric) then raise exception 'Invalid amount'; end if;
+ if (select count(distinct x->>'contract_id') from jsonb_array_elements(p_changes) x)<>change_count then raise exception 'Duplicate correction'; end if;
+ select count(*) into found_count from jsonb_array_elements(p_changes) x
+ join jsonb_array_elements(old_doc->'rows') r on r->>'contract_id'=x->>'contract_id'
+ where r->>'client_id'=x->>'client_id' and (r->>'base_cents')::numeric=(x->>'old_base_cents')::numeric
+ and (x->>'new_base_cents')::numeric+round((x->>'new_base_cents')::numeric*(r->>'vat_bps')::numeric/10000)<=99999999999999;
+ if found_count<>change_count then raise exception 'Unknown row, stale amount or invalid total'; end if;
+ select jsonb_set(jsonb_set(old_doc,'{version}',to_jsonb(new_version::text)),'{rows}',coalesce(jsonb_agg(
+  case when x is null then r||jsonb_build_object('version',new_version::text)
+  else r||jsonb_build_object('version',new_version::text,'base_cents',(x->>'new_base_cents')::bigint,
+   'vat_cents',round((x->>'new_base_cents')::numeric*(r->>'vat_bps')::numeric/10000)::bigint,
+   'total_cents',(x->>'new_base_cents')::bigint+round((x->>'new_base_cents')::numeric*(r->>'vat_bps')::numeric/10000)::bigint,
+   'basis','corrected','correction_reason',btrim(x->>'reason')) end order by r->>'contract_id'),'[]'::jsonb)) into new_doc
+ from jsonb_array_elements(old_doc->'rows') r
+ left join jsonb_array_elements(p_changes) x on r->>'contract_id'=x->>'contract_id';
+ insert into public.sales_v4_register_revisions(month,version,parent_version,payload,changes,created_by)
+ values(p_month,new_version,p_version,new_doc,p_changes,auth.uid());
+ return new_doc;
+end $;
+revoke all on function sales_v4_private.apply_corrections(date,uuid,jsonb) from public,anon,authenticated;
+grant execute on function sales_v4_private.apply_corrections(date,uuid,jsonb) to authenticated;
+create function public.sales_v4_apply_corrections(p_month date,p_version uuid,p_changes jsonb) returns jsonb
+language sql security invoker set search_path='' as $
+ select sales_v4_private.apply_corrections(p_month,p_version,p_changes)
+$;
+revoke all on function public.sales_v4_apply_corrections(date,uuid,jsonb) from public,anon,authenticated;
+grant execute on function public.sales_v4_apply_corrections(date,uuid,jsonb) to authenticated;
 commit;
 -- Intentionally separate: after staging QA, schedule as postgres, UTC 04:00 on day 1.
 -- select cron.schedule('sales-v4-draft-monthly','0 4 1 * *',
