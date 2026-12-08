@@ -1,0 +1,33 @@
+'use strict';
+const assert=require('node:assert/strict');
+const api=require('./core.cjs');
+function runTests(api, assert){
+ const {planMonth,previewCorrections,productMatrix,monthBounds}=api;
+ const c={id:'a',client_id:'x',status:'active',client_active:true};
+ const t={contract_id:'a',billing_start:'2026-11-01',suspended:false,type:'percent_min',minimum_cents:500000,rate_bps:100,vat_bps:2200};
+ const make=(term=t,contract=c,existing=[])=>planMonth({month:'2026-11',version:'v1',contracts:[contract],terms:[term],existing});
+ let count=0;const check=(actual,expected)=>{assert(actual,expected);count++};
+ check(monthBounds('2026-12').end,'2027-01-01');
+ check(make().rows[0].total_cents,610000);
+ check(make().rows[0].basis,'minimum_pending_turnover');
+ check(make({...t,turnover_month:'2026-11',turnover_cents:100000000}).rows[0].base_cents,1000000);
+ check(make({...t,type:'fixed',minimum_cents:1300000}).rows[0].total_cents,1586000);
+ check(make({...t,billing_start:'2026-11-05'}).excluded[0].reason,'partial_month_review');
+ check(make({...t,billing_start:'2026-12-01'}).excluded[0].reason,'not_started');
+ check(make({...t,suspended:true}).excluded[0].reason,'suspended');
+ check(make(t,{...c,status:'paused'}).rows.length,0);
+ check(make(t,c,[{contract_id:'a',month:'2026-11-01',product_type:'campbox'}]).excluded[0].reason,'existing_charge');
+ check(make({...t,billing_start:null}).excluded[0].reason,'missing_billing_start');
+ const r=make(),row={...r.rows[0],base_cents:700000,reason:'Сверка'};
+ check(previewCorrections(r,[row]).changes[0].total_cents,854000);
+ check(previewCorrections(r,[{...row,version:'old'}]).ok,false);
+ check(previewCorrections(r,[row,row]).ok,false);
+ check(previewCorrections(r,[]).ok,false);
+ check(previewCorrections(r,[{...row,reason:''}]).ok,false);
+ check(previewCorrections(r,[{...row,base_cents:-1}]).ok,false);
+ check(previewCorrections(r,[{...row,client_id:'other'}]).ok,false);
+ const m=productMatrix([{id:'x',client_name:'Synthetic',active:true}],[c],[{client_id:'x',contract_id:'a',product_type:'site',active:true}]);
+ check(m[0].products.site,'connected');check(m[0].products.acquiring,'unknown');
+ return count;
+}
+console.log('Passed assertions:',runTests(api,assert.equal));
