@@ -1,24 +1,24 @@
-const CACHE = 'campbox-sales-os3-signed-fact-2026-11-03b-site-bonus-2026-11-18-contracting-2026-11-24-v4-20261208b';
+const CACHE = 'campbox-sales-os3-signed-fact-2026-11-03b-site-bonus-2026-11-18-contracting-2026-11-24-v4-20261208nav2';
 const SHELL = [
-  './sales-v4.js?v=20261208a', './sales-v4.css?v=20261208a',
+  './sales-v4.js?v=20261208nav2', './sales-v4.css?v=20261208nav2',
   './sales-board.css?v=20261027reqa',
   './team-daily-cards.css?v=20261105b',
   './', './index.html', './manifest.webmanifest', './icon.svg',
   './sales-coach.js?v=20261103signedfact',
   './team-daily-cards.js?v=20261105a',
   './os3-report.js?v=20261103signedfact',
-  './ui-v13.js?v=20261124contracting',
+  './ui-v13.js?v=20261208nav2',
   './salary-v1.js?v=20261118sitebonus',
   './finance-ledger.js?v=20261027qa2',
   './sales-visual-charts.js?v=20261027qa2',
   './sales-report-v2.js?v=20261103signedfact',
   './refined-ui.js?v=20261027a',
   './product-v2.js?v=20261027os3',
-  './ios-v3.js?v=20261027c',
+  './ios-v3.js?v=20261208nav2',
   './ios-v4.js?v=20261027d',
   './os3-components.js?v=20261027qa2',
   './os3-charts.js?v=20261027qa2',
-  './os3-ui.js?v=20261027qa2',
+  './os3-ui.js?v=20261208nav2',
 ];
 
 self.addEventListener('install', event => {

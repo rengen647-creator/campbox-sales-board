@@ -3,6 +3,10 @@
 (function(){
  'use strict';
  const ICONS={
+  'v4-overview':'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  'v4-clients':'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 5"/>',
+  'v4-products':'<path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
+  'v4-audit':'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
   today:'<rect x="3" y="3" width="18" height="18" rx="5"/><path d="m13 7-5 6h4l-1 4 5-6h-4z"/>',
   month:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
   funnel:'<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
@@ -25,7 +29,7 @@
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   menu:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'
  };
- const PAGES={today:'Главная',month:'План месяца',funnel:'Воронка',contracts:'Контрактинг',team:'Команда',analytics:'Аналитика',summary:'Итоги',report:'Отчёты',salary:'Зарплата',finance:'Финансы'};
+ const PAGES={'v4-overview':'Пульт руководителя','v4-clients':'Клиентская база','v4-products':'Продукты','v4-audit':'Журнал действий',today:'Главная',month:'План месяца',funnel:'Воронка',contracts:'Контрактинг',team:'Команда',analytics:'Аналитика',summary:'Итоги',report:'Отчёты',salary:'Зарплата',finance:'Финансы'};
  function icon(name){
   const paths=ICONS[name]||ICONS.today;
   return '<svg viewBox="0 0 24 24" width="20" height="20" role="presentation" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+paths+'</svg>';

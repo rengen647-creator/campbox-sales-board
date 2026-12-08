@@ -59,6 +59,10 @@ async function poll(fn){for(let n=0;n<50;n++){if(await fn())return;await new Pro
  assert.equal(v4.readError,null);
  if(role==='employee')assert.equal(v4.rpcCode,'42501');else assert.match(v4.rpcMessage||'',/Only closed months/);
  checks.push(role+': V4 PostgREST access and server-side RPC role checked');
+ await page.evaluate(()=>v13Go('v4-clients'));
+ if(role==='manager'){await page.locator('#v13-v4-clients #salesV4Panel').waitFor({state:'visible'});await page.locator('#salesV4Panel').getByRole('button',{name:'QA manager',exact:true}).waitFor();await page.evaluate(()=>v13Go('v4-products'));await page.locator('#v13-v4-products #salesV4Panel').waitFor({state:'visible'});}
+ else {assert.equal(await page.locator('#salesV4Panel').count(),0);assert.equal(await page.locator('#v13-today').evaluate(n=>n.classList.contains('active')),true);assert.equal(await page.locator('.v13-nav [data-v13-view="v4-clients"]').isVisible(),false);}
+ checks.push(role+': V4 navigation role separation');
  const visibility=await page.evaluate(async()=>{const r=await sb.from('salary_contracts').select('contractor_id');if(r.error)throw r.error;return r.data;});assert.equal(visibility.length,role==='employee'?1:2);if(role==='employee')assert.equal(visibility[0].contractor_id,users.employee.id);
  if(role==='employee'){
  const denied=await page.evaluate(async({other,date,month})=>{

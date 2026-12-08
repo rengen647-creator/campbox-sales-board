@@ -8,11 +8,11 @@ const {chromium}=require('../../tests/integration/node_modules/playwright');
  try {
   const page=await browser.newPage({viewport:{width:1280,height:800},acceptDownloads:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.setContent('<main id="v13-finance"></main>');
+  await page.setContent('<main><section id="v13-finance"></section><section id="v13-v4-overview"></section><section id="v13-v4-clients"></section><section id="v13-v4-products"></section><section id="v13-v4-audit"></section></main>');
   await page.addStyleTag({path:path.resolve('sales-v4.css')});
   await page.addScriptTag({path:path.resolve('qa/sheetjs-0.20.3.js')});
   await page.evaluate(()=>{
-   window.currentUser={id:'lead'};window.currentProfile={role:'manager',active:true};window.isManager=()=>currentProfile.role==='manager';window.salesFinanceOpen=()=>{};
+   window.currentUser={id:'lead'};window.currentProfile={role:'manager',active:true};window.isManager=()=>currentProfile.role==='manager';window.salesFinanceOpen=()=>{};window.v13Go=route=>window.salesV4Navigate(route);
    const tables={salary_clients:[{id:'c',client_name:'Лагерь QA',active:true}],salary_contracts:[{id:'k',client_id:'c',status:'active',contract_number:'TEST',signed_date:'2020-01-01'}],salary_client_products:[{id:'p',contract_id:'k',client_id:'c',product_type:'campbox',active:true}],sales_v4_billing_terms:[],sales_v4_client_crm:[],sales_v4_product_status:[],sales_finance_charges:[],salary_payments:[],sales_v4_closed_months:[]};
    let doc;
    window.sb={
@@ -25,9 +25,9 @@ const {chromium}=require('../../tests/integration/node_modules/playwright');
    };
   });
   await page.addScriptTag({path:path.resolve('sales-v4.js')});
-  await page.evaluate(()=>salesFinanceOpen());
+  await page.evaluate(()=>v13Go('v4-overview'));
   const panel=page.locator('#salesV4Panel');await panel.getByText('Активные лагеря',{exact:true}).waitFor();
-  await panel.getByRole('button',{name:'Реестры начислений'}).click();
+  await page.evaluate(()=>v13Go('finance'));await panel.getByRole('button',{name:'Реестры начислений'}).click();assert.equal(await panel.locator('xpath=..').getAttribute('id'),'v13-finance');assert.equal(await panel.getByRole('button',{name:'Продукты и CRM'}).count(),0);
   await panel.getByRole('button',{name:'Открыть / сформировать черновик'}).click();
   await panel.getByRole('button',{name:'Скачать Excel'}).waitFor();
   const download=page.waitForEvent('download');await panel.getByRole('button',{name:'Скачать Excel'}).click();
@@ -41,13 +41,13 @@ const {chromium}=require('../../tests/integration/node_modules/playwright');
   await panel.locator('input[type=file]').setInputFiles({name:'adjusted.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(edited)});
   await panel.getByRole('button',{name:'Сохранить новую версию черновика'}).click();
   await panel.getByText('Скорректировано',{exact:true}).waitFor();
-  await panel.getByRole('button',{name:'Продукты и CRM'}).click();
+  await page.evaluate(()=>v13Go('v4-clients'));
   await panel.getByRole('button',{name:'Лагерь QA'}).click();
   await panel.getByLabel('Битрикс CampBox',{exact:true}).fill('https://example.invalid/deal/1');
   await panel.getByRole('button',{name:'Сохранить ссылки'}).click();
   await panel.getByRole('link',{name:'Открыть CampBox'}).waitFor();
-  await page.setViewportSize({width:375,height:800});await page.screenshot({path:'qa/v4-mobile.png',fullPage:true});
-  await page.evaluate(()=>{currentProfile.role='employee';salesFinanceOpen()});await panel.waitFor({state:'detached'});
+  await page.evaluate(()=>v13Go('v4-products'));await panel.getByRole('heading',{name:'Продуктовая матрица'}).waitFor();await panel.getByRole('button',{name:'Лагерь QA'}).click();assert.equal(await panel.getByLabel('Битрикс CampBox',{exact:true}).count(),0);await page.evaluate(()=>v13Go('v4-audit'));await panel.getByRole('heading',{name:'История изменений'}).waitFor();await page.setViewportSize({width:375,height:800});await page.screenshot({path:'qa/v4-mobile.png',fullPage:true});
+  await page.evaluate(()=>{currentProfile.role='employee';v13Go('v4-clients')});await panel.waitFor({state:'detached'});
   assert.deepEqual(errors,[]);
   console.log('Browser + real XLSX round trip + CRM + role switch passed');
  }finally{await browser.close()}

@@ -7,11 +7,11 @@ const v13=load('ui-v13.js'),sw=load('sw.js');
 new vm.Script(js,{filename:'ios-v3.js'});
 new vm.Script(v13,{filename:'ui-v13.js'});
 new vm.Script(load('product-v2.js'),{filename:'product-v2.js'});
-assert.match(html,/ios-v3\.js\?v=20261027c/);
+const iosAsset=html.match(/ios-v3\.js\?v=[A-Za-z0-9_-]+/)?.[0];assert.ok(iosAsset,'Versioned iOS asset present');
 const uiAsset=html.match(/ui-v13\.js\?v=[A-Za-z0-9_-]+/)?.[0];
 assert.ok(uiAsset,'Versioned UI asset is present');
 assert.ok(html.indexOf('ios-v3.js')>html.indexOf('product-v2.js'));
-assert.match(sw,/ios-v3\.js\?v=20261027c/);
+assert.ok(sw.includes(iosAsset),'PWA cache and HTML use the same iOS asset');
 assert.ok(sw.includes(uiAsset),'PWA cache must use exactly the same UI asset as index.html');
 // Five canonical facts, still using the same data-v13-fact + changed() + recalc() contract.
 const begin=v13.indexOf('  function renderToday(){'),end=v13.indexOf('\n  function renderMonth(){',begin);

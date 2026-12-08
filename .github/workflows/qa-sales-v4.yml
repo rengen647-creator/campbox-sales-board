@@ -1,7 +1,7 @@
 name: Sales V4 core QA
 on:
   push:
-    branches: ['feature/sales-board-v4']
+    branches: ['feature/sales-board-v4','feature/sales-v4-navigation']
   workflow_dispatch:
 jobs:
   core:
