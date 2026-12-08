@@ -1,0 +1,12 @@
+# V4 release checklist
+- [x] Code backup branch at 93478e26d83283df28c07d330c40f01b1590ece4.
+- [x] Live read-only schema inspection, existing unique finance index confirmed.
+- [x] Staging UI, per-contract effective-dated terms, CRM/product statuses, versioned register drafts, correction import, manual approval with due date and period lock, manager overview.
+- [ ] Latest isolated PostgreSQL and browser/real XLSX CI pass; inspect failures before release.
+- [ ] Verify restricted restorable production backup through Supabase dashboard; connector does not expose a backup/download endpoint. Do not copy production data into public GitHub.
+- [ ] Audit current production RLS/advisors; review security definer and monthly scheduler permissions in actual Supabase.
+- [ ] Apply reviewed SQL to production, verify manager/employee authorization without recording synthetic financial data in production; activate monthly draft schedule only after successful migration and smoke check.
+- [ ] Merge feature only after above gates and check Pages deployment/service worker update.
+- [ ] Confirm real account access and reconcile first actual month before approving.
+## Explicit defaults / limitations
+Monthly report is generated for previous calendar month, first day 04:00 UTC (07:00 Moscow). The scheduler persists a draft, not an emailed or pre-stored XLSX file; the manager downloads it from the board. Percent tariffs initially calculate the minimum pending turnover reconciliation; actual commission can be corrected in Excel. Partial months, pauses and duplicate active contracts require review; rebuild creates a new revision and explicitly discards prior corrections from current version (history retained). All approvals are gross with configured VAT, one explicit due date for the selected register, and only CampBox obligation rows are locked. Other product charges and salary payments remain independent. Missing/excluded rows require manual reconciliation. Estimated debt uses FIFO per contract and assumes complete starting ledger; no accounting-grade invoice allocation. Product status overrides are manager-maintained, not a live TravelLine integration. The dashboard is in Finance, not yet a replacement for existing navigation/CSM/reporting. Advanced manager conversion metrics, scheduled executive report, multi-location grouping, retention calendar and churn analysis remain separate follow-up scope.
