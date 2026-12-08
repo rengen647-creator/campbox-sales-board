@@ -1,5 +1,6 @@
-const CACHE = 'campbox-sales-os3-signed-fact-2026-11-03b-site-bonus-2026-11-18-contracting-2026-11-24';
+const CACHE = 'campbox-sales-v4-staging-20261208a';
 const SHELL = [
+  './sales-v4.js?v=20261208a', './sales-v4.css?v=20261208a',
   './sales-board.css?v=20261027reqa',
   './team-daily-cards.css?v=20261105b',
   './', './index.html', './manifest.webmanifest', './icon.svg',

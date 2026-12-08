@@ -1,0 +1,16 @@
+name: Sales V4 core QA
+on:
+  push:
+    branches: ['feature/sales-board-v4']
+  workflow_dispatch:
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node implementation/sales-v4/core.test.cjs
+      - run: node implementation/sales-v4/excel.test.cjs
+      - run: node --check sales-v4.js
