@@ -233,17 +233,53 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       search.oninput=draw;filter.onchange=draw;draw();drawDetail();
     }
     function renderProducts(){
-      const model=core.productMatrix(data.clients,data.contracts,data.products,data.overrides);
       const search=input('search');search.placeholder='Поиск лагеря';const product=select([['all','Все продукты'],...Object.entries(labels)]);const filter=select([['all','Все статусы'],...Object.entries(states)]);
       const opts=el('div',undefined,'sales-v4-actions');field(opts,'Поиск',search);field(opts,'Продукт',product);field(opts,'Статус',filter);content.append(opts);
-      const matrix=el('div'),detail=el('div',undefined,'sales-v4-detail');content.append(matrix,detail);
       const cards=el('div',undefined,'sales-v4-fields');content.insertBefore(cards,opts);
-      for(const p of core.productCodes){const a=el('div',undefined,'sales-v4-metric');const active=model.filter(c=>c.active);a.append(el('span',labels[p]),el('strong',active.filter(c=>c.products[p]==='connected').length+' / '+active.length),button('Показать',()=>{product.value=p;draw()}));cards.append(a);}
-      const draw=()=>{const chosen=product.value,cols=chosen==='all'?core.productCodes:[chosen];const rows=model.filter(c=>c.client_name.toLocaleLowerCase('ru').includes(search.value.toLocaleLowerCase('ru'))&&(filter.value==='all'||cols.some(p=>c.products[p]===filter.value))).sort((a,b)=>a.client_name.localeCompare(b.client_name,'ru'));
-        matrix.replaceChildren(el('p',rows.length+' клиентов'),table(['Лагерь',...cols.map(p=>labels[p])],rows.map(c=>[button(c.client_name,()=>{clientId=c.client_id;drawDetail();detail.scrollIntoView({block:'nearest'})}),...cols.map(p=>{const b=el('span',states[c.products[p]],'sales-v4-product-state');b.dataset.state=c.products[p];return b})])));};
-      const drawDetail=()=>{detail.replaceChildren();const c=model.find(x=>x.client_id===clientId);if(!c)return;detail.append(el('h3',c.client_name));const id=c.client_id;
-        const fields=el('div',undefined,'sales-v4-fields');for(const code of core.productCodes){const old=data.overrides.find(o=>o.client_id===id&&o.product_type===code);const group=el('div',undefined,'sales-v4-metric');const st=field(group,labels[code],select(Object.entries(states),c.products[code]));const date=field(group,'Дата подключения',input('date',old?.connected_on||''));const comment=field(group,'Комментарий',input('text',old?.note||''));group.append(button('Сохранить',run(async()=>{await request(sb.from('sales_v4_product_status').upsert({client_id:id,product_type:code,status:st.value,connected_on:date.value||null,note:comment.value,updated_at:new Date().toISOString()},{onConflict:'client_id,product_type'}));await refresh()})));fields.append(group)}detail.append(fields);};
-      search.oninput=draw;product.onchange=draw;filter.onchange=draw;draw();drawDetail();
+      const matrix=el('div');content.append(matrix);
+      const model=()=>core.productMatrix(data.clients,data.contracts,data.products,data.overrides);
+      let opened=null;
+      function draw(){
+        const previous=matrix.querySelector('.sales-v4-scroll');const top=previous?.scrollTop||0,left=previous?.scrollLeft||0;
+        const clients=model(),chosen=product.value,cols=chosen==='all'?core.productCodes:[chosen],activeClients=clients.filter(c=>c.active);
+        cards.replaceChildren();
+        for(const p of core.productCodes){const a=el('div',undefined,'sales-v4-metric');a.append(el('span',labels[p]),el('strong',activeClients.filter(c=>c.products[p]==='connected').length+' / '+activeClients.length),button('Показать',()=>{product.value=p;draw()}));cards.append(a);}
+        const rows=clients.filter(c=>c.client_name.toLocaleLowerCase('ru').includes(search.value.toLocaleLowerCase('ru'))&&(filter.value==='all'||cols.some(p=>c.products[p]===filter.value))).sort((a,b)=>a.client_name.localeCompare(b.client_name,'ru'));
+        matrix.replaceChildren(el('p',rows.length+' клиентов · нажмите на статус для редактирования'),table(['Лагерь',...cols.map(p=>labels[p])],rows.map(c=>[c.client_name,...cols.map(p=>{
+          const b=button(states[c.products[p]],()=>edit(c,p,b));b.className='sales-v4-product-state sales-v4-status-button';b.dataset.state=c.products[p];b.dataset.client=c.client_id;b.dataset.product=p;b.title='Редактировать: '+c.client_name+' · '+labels[p];b.setAttribute('aria-label',c.client_name+' · '+labels[p]+' · '+states[c.products[p]]);return b;
+        })])));
+        const next=matrix.querySelector('.sales-v4-scroll');if(next){next.scrollTop=top;next.scrollLeft=left}
+      }
+      function edit(c,code,trigger){
+        if(!active()||opened)return;
+        const id=c.client_id,old=data.overrides.find(o=>o.client_id===id&&o.product_type===code);
+        const dlg=el('dialog',undefined,'sales-v4-product-dialog');opened=dlg;dlg.setAttribute('aria-labelledby','salesV4EditTitle');
+        const head=el('div',undefined,'sales-v4-dialog-head');const title=el('h3',labels[code]);title.id='salesV4EditTitle';const close=button('×',()=>{if(!saving)dlg.close()});close.className='sales-v4-dialog-close';close.setAttribute('aria-label','Закрыть');head.append(title,close);
+        const subtitle=el('p',c.client_name,'sales-v4-muted');
+        const form=el('form');const fields=el('div',undefined,'sales-v4-dialog-fields');
+        const st=field(fields,'Статус',select(Object.entries(states),c.products[code]));
+        const date=field(fields,'Дата подключения',input('date',old?.connected_on||''));
+        const comment=el('textarea');comment.rows=3;comment.value=old?.note||'';field(fields,'Комментарий',comment);
+        const error=el('p',undefined,'sales-v4-dialog-error');error.setAttribute('role','alert');
+        const footer=el('div',undefined,'sales-v4-dialog-footer');let saving=false,saved=false;
+        const cancel=button('Отмена',()=>{if(!saving)dlg.close()});const save=el('button','Сохранить','btn primary');save.type='submit';footer.append(cancel,save);form.append(fields,error,footer);dlg.append(head,subtitle,form);
+        dlg.addEventListener('cancel',e=>{if(saving)e.preventDefault()});
+        dlg.addEventListener('close',()=>{opened=null;dlg.remove();if(!active())return;if(saved){const target=Array.from(matrix.querySelectorAll('button[data-client]')).find(b=>b.dataset.client===id&&b.dataset.product===code);(target||search).focus({preventScroll:true})}else if(trigger.isConnected)trigger.focus({preventScroll:true});});
+        form.onsubmit=async e=>{
+          e.preventDefault();if(!active()||saving)return;
+          saving=true;save.disabled=cancel.disabled=close.disabled=st.disabled=date.disabled=comment.disabled=true;save.textContent='Сохранение…';error.textContent='';
+          const row={client_id:id,product_type:code,status:st.value,connected_on:date.value||null,note:comment.value,updated_at:new Date().toISOString()};
+          try{
+            await request(sb.from('sales_v4_product_status').upsert(row,{onConflict:'client_id,product_type'}));
+            if(!active()||!dlg.isConnected)return;
+            data.overrides=data.overrides.filter(o=>o.client_id!==id||o.product_type!==code);data.overrides.push(row);
+            draw();saved=true;dlg.close();status.textContent='Статус сохранён';
+          }catch(e){if(active()&&dlg.isConnected)error.textContent='Не удалось сохранить: '+(e?.message||String(e))}
+          finally{saving=false;save.disabled=cancel.disabled=close.disabled=st.disabled=date.disabled=comment.disabled=false;save.textContent='Сохранить'}
+        };
+        content.append(dlg);dlg.showModal();st.focus();
+      }
+      search.oninput=draw;product.onchange=draw;filter.onchange=draw;draw();
     }
     function renderAudit(){
       const body=el('div');content.append(body);
