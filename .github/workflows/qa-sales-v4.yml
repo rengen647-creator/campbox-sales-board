@@ -14,3 +14,28 @@ jobs:
       - run: node implementation/sales-v4/core.test.cjs
       - run: node implementation/sales-v4/excel.test.cjs
       - run: node --check sales-v4.js
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test_only
+          POSTGRES_DB: sales_v4_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: test_only
+      PGDATABASE: sales_v4_qa
+    steps:
+      - uses: actions/checkout@v4
+      - run: psql -v ON_ERROR_STOP=1 -f implementation/sales-v4/qa-fixture.sql
+      - run: psql -v ON_ERROR_STOP=1 -f implementation/sales-v4/schema-staging.sql
+      - run: psql -v ON_ERROR_STOP=1 -f implementation/sales-v4/qa-database.sql
