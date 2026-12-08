@@ -1,5 +1,5 @@
 -- SALES V4 staging schema. DO NOT apply to production until QA + backup.
--- No writes to existing salary_* or sales_finance_charges tables.
+-- Approval writes only explicit CampBox obligations, not receipts or motivation.
 begin;
 create table public.sales_v4_billing_terms (
  contract_id uuid not null references public.salary_contracts(id) on delete restrict,
@@ -122,14 +122,14 @@ grant usage on schema sales_v4_private to authenticated;
 revoke all on function sales_v4_private.generate_register(date) from public,anon,authenticated;
 grant execute on function sales_v4_private.generate_register(date) to authenticated;
 create function public.sales_v4_generate_register(p_month date) returns jsonb
-language sql security invoker set search_path='' as $
+language sql security invoker set search_path='' as $$
  select sales_v4_private.generate_register(p_month)
-$;
+$$;
 revoke all on function public.sales_v4_generate_register(date) from public,anon,authenticated;
 grant execute on function public.sales_v4_generate_register(date) to authenticated;
 
 create function sales_v4_private.apply_corrections(p_month date,p_version uuid,p_changes jsonb) returns jsonb
-language plpgsql security definer set search_path='' as $
+language plpgsql security definer set search_path='' as $$
 declare old_doc jsonb; new_doc jsonb; new_version uuid:=gen_random_uuid(); change_count integer; found_count integer; m text;
 begin
  if auth.uid() is null or not coalesce(public.is_manager(),false) then raise exception 'Forbidden' using errcode='42501'; end if;
@@ -141,6 +141,7 @@ begin
  select payload into old_doc from public.sales_v4_registers where month=p_month;
  if not found then raise exception 'Register not found'; end if;
  old_doc:=coalesce((select payload from public.sales_v4_register_revisions where month=p_month order by revision desc limit 1),old_doc);
+ if exists(select 1 from public.sales_v4_closed_months where month=p_month) then raise exception 'Month already closed'; end if;
  if old_doc->>'version' is distinct from p_version::text then raise exception 'Register version changed; export again'; end if;
  if exists(select 1 from jsonb_array_elements(p_changes) x
   where jsonb_typeof(x) is distinct from 'object'
@@ -171,17 +172,88 @@ begin
  insert into public.sales_v4_register_revisions(month,version,parent_version,payload,changes,created_by)
  values(p_month,new_version,p_version,new_doc,p_changes,auth.uid());
  return new_doc;
-end $;
+end $$;
 revoke all on function sales_v4_private.apply_corrections(date,uuid,jsonb) from public,anon,authenticated;
 grant execute on function sales_v4_private.apply_corrections(date,uuid,jsonb) to authenticated;
 create function public.sales_v4_apply_corrections(p_month date,p_version uuid,p_changes jsonb) returns jsonb
-language sql security invoker set search_path='' as $
+language sql security invoker set search_path='' as $$
  select sales_v4_private.apply_corrections(p_month,p_version,p_changes)
-$;
+$$;
 revoke all on function public.sales_v4_apply_corrections(date,uuid,jsonb) from public,anon,authenticated;
 grant execute on function public.sales_v4_apply_corrections(date,uuid,jsonb) to authenticated;
+create table public.sales_v4_closed_months (
+ month date primary key references public.sales_v4_registers(month) on delete restrict,
+ version uuid not null, due_date date not null, row_count integer not null,
+ total_cents bigint not null, closed_by uuid not null references auth.users(id),
+ closed_at timestamptz not null default now()
+);
+alter table public.sales_v4_closed_months enable row level security;
+revoke all on public.sales_v4_closed_months from public,anon,authenticated;
+grant select on public.sales_v4_closed_months to authenticated;
+create policy manager_read on public.sales_v4_closed_months for select to authenticated using ((select public.is_manager()));
+-- Freeze CampBox ledger rows in a v4 closed month, including legacy UI writes.
+create function sales_v4_private.guard_closed_charge() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+ if TG_OP <> 'INSERT' then
+  perform pg_advisory_xact_lock(hashtext('sales_v4_register:'||to_char(OLD.month,'YYYY-MM')));
+  if OLD.product_type='campbox' and exists(select 1 from public.sales_v4_closed_months where month=OLD.month) then raise exception 'CampBox month is closed'; end if;
+ end if;
+ if TG_OP <> 'DELETE' then
+  perform pg_advisory_xact_lock(hashtext('sales_v4_register:'||to_char(NEW.month,'YYYY-MM')));
+  if NEW.product_type='campbox' and exists(select 1 from public.sales_v4_closed_months where month=NEW.month) then raise exception 'CampBox month is closed'; end if;
+  return NEW;
+ end if;
+ return OLD;
+end $$;
+revoke all on function sales_v4_private.guard_closed_charge() from public,anon,authenticated;
+create trigger sales_v4_guard_closed before insert or update or delete on public.sales_finance_charges for each row execute function sales_v4_private.guard_closed_charge();
+
+create function sales_v4_private.approve_register(p_month date,p_version uuid,p_due_date date,p_ack boolean) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare doc jsonb; n integer; amount bigint; existing public.sales_v4_closed_months%rowtype;
+begin
+ if auth.uid() is null or not coalesce(public.is_manager(),false) then raise exception 'Forbidden' using errcode='42501'; end if;
+ if p_ack is distinct from true or p_month is null or p_version is null or p_due_date is null or p_due_date<p_month then raise exception 'Review and payment deadline required'; end if;
+ perform pg_advisory_xact_lock(hashtext('sales_v4_register:'||to_char(p_month,'YYYY-MM')));
+ select * into existing from public.sales_v4_closed_months where month=p_month;
+ if found then
+  if existing.version=p_version and existing.due_date=p_due_date then return to_jsonb(existing); end if;
+  raise exception 'Month already closed';
+ end if;
+ select payload into doc from public.sales_v4_registers where month=p_month;
+ if not found then raise exception 'Register not found'; end if;
+ doc:=coalesce((select payload from public.sales_v4_register_revisions where month=p_month order by revision desc limit 1),doc);
+ if doc->>'version' is distinct from p_version::text then raise exception 'Stale register'; end if;
+ n:=jsonb_array_length(doc->'rows');
+ if n=0 then raise exception 'Empty register'; end if;
+ -- All unresolved exclusions need a separately recorded manual charge before approval.
+ if exists(select 1 from jsonb_array_elements(doc->'excluded') x
+ where x->>'reason' in ('missing_signed_date','missing_billing_start','partial_month_review','pause_review','multiple_active_contracts_review','inactive_or_historical_review')
+ and exists(select 1 from public.salary_contracts c where c.id=(x->>'contract_id')::uuid and (c.signed_date is null or c.signed_date < (p_month+interval '1 month')::date) and (c.terminated_date is null or c.terminated_date>=p_month) and c.status<>'terminated')
+ and not exists(select 1 from public.sales_finance_charges f where f.contract_id=(x->>'contract_id')::uuid and f.month=p_month and f.product_type='campbox')) then raise exception 'Unresolved exclusions: check manual charges or regenerate before closing'; end if;
+ if exists(select 1 from jsonb_array_elements(doc->'rows') r
+ left join public.salary_contracts c on c.id=(r->>'contract_id')::uuid and c.client_id=(r->>'client_id')::uuid
+ where c.id is null or exists(select 1 from public.sales_finance_charges f where f.contract_id=c.id and f.month=p_month and f.product_type='campbox')) then raise exception 'Contract changed or charge already exists; reconcile first'; end if;
+ select sum((r->>'total_cents')::bigint) into amount from jsonb_array_elements(doc->'rows') r;
+ insert into public.sales_finance_charges(contract_id,month,product_type,amount,due_date,note,created_by)
+ select (r->>'contract_id')::uuid,p_month,'campbox',(r->>'total_cents')::numeric/100,p_due_date,
+ 'Sales V4: '||p_version::text||' / '||coalesce(r->>'correction_reason',r->>'basis'),auth.uid()
+ from jsonb_array_elements(doc->'rows') r;
+ insert into public.sales_v4_closed_months(month,version,due_date,row_count,total_cents,closed_by)
+ values(p_month,p_version,p_due_date,n,amount,auth.uid()) returning * into existing;
+ return to_jsonb(existing);
+end $$;
+revoke all on function sales_v4_private.approve_register(date,uuid,date,boolean) from public,anon,authenticated;
+grant execute on function sales_v4_private.approve_register(date,uuid,date,boolean) to authenticated;
+create function public.sales_v4_approve_register(p_month date,p_version uuid,p_due_date date,p_ack boolean) returns jsonb
+language sql security invoker set search_path='' as $$
+ select sales_v4_private.approve_register(p_month,p_version,p_due_date,p_ack)
+$$;
+revoke all on function public.sales_v4_approve_register(date,uuid,date,boolean) from public,anon,authenticated;
+grant execute on function public.sales_v4_approve_register(date,uuid,date,boolean) to authenticated;
 commit;
 -- Intentionally separate: after staging QA, schedule as postgres, UTC 04:00 on day 1.
 -- select cron.schedule('sales-v4-draft-monthly','0 4 1 * *',
 -- $$select public.sales_v4_generate_register((date_trunc('month',now() at time zone 'Europe/Moscow')-interval '1 month')::date);$$);
--- No approval, final ledger integration or cron activation in this script.
+-- Cron activation deliberately separate.
