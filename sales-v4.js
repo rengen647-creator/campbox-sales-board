@@ -106,7 +106,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
   const states={unknown:'Не проверено',not_offered:'Не предложен',offered:'Предложен',connecting:'Подключается',connected:'Подключён',disconnected:'Отключён'};
   const reasons={existing_charge:'Уже начислено',inactive_or_historical_review:'Неактивен / история',missing_signed_date:'Нет даты договора',not_started:'Период не начался',missing_billing_start:'Нет условий начисления',partial_month_review:'Неполный месяц',suspended:'Приостановлен',pause_review:'Пауза в договоре',multiple_active_contracts_review:'Несколько активных договоров'};
   const el=(tag,txt,cls)=>{const a=document.createElement(tag);if(txt!==undefined)a.textContent=txt;if(cls)a.className=cls;return a;};
-  const field=(parent,label,input)=>{const w=el('label',label);w.append(input);parent.append(w);return input;};
+  const field=(parent,label,input)=>{const w=el('label',label);input.setAttribute('aria-label',label);w.append(input);parent.append(w);return input;};
   const input=(type,value='')=>{const a=el('input');a.type=type;a.value=value??'';return a;};
   const select=(options,value)=>{const a=el('select');for(const [v,t] of options){const o=el('option',t);o.value=v;a.append(o)}if(value!=null)a.value=value;return a;};
   const button=(txt,fn)=>{const b=el('button',txt,'btn');b.type='button';b.onclick=fn;return b;};
