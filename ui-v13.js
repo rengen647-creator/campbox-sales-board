@@ -15,8 +15,14 @@
     })||null;
   }
   function cleanupEmpty(node){if(node&&node.parentNode&&node.children.length===0)node.remove();}
+  var v4Pages=['v4-overview','v4-clients','v4-products','v4-audit'];
+  function v4Manager(){return typeof isManager==='function'&&isManager()&&currentProfile?.active===true&&!!currentUser?.id;}
   function titleMeta(id){
     var m={
+      'v4-overview':['Пульт руководителя','Ключевые показатели, риски и точки роста коммерческого направления.'],
+      'v4-clients':['Клиентская база','Все лагеря, договоры, продукты и ссылки на CRM.'],
+      'v4-products':['Продукты','Подключения, охват и возможности допродаж.'],
+      'v4-audit':['Журнал действий','История изменений тарифов, CRM, продуктов и реестров.'],
       today:['Сегодня','Что нужно сделать сегодня, чтобы не потерять месячный план.'],
       month:['Месяц','Темп выполнения цели и план восстановления.'],
       funnel:['Воронка','Где теряется результат и что именно нужно улучшить.'],
@@ -35,7 +41,7 @@
       const panel=document.getElementById('retentionView');if(panel){panel.hidden=true;panel.classList.add('hidden')}
     }
     document.getElementById('retentionSidebarNav')?.classList.remove('active');
-    if(!screen(id))id='today';
+    if(!screen(id)||(v4Pages.includes(id)&&!v4Manager()))id='today';
     closeMore();
     if(id!=='team')V.managerOpen=false;
     V.view=id;
@@ -48,6 +54,7 @@
     if((id==='month'||id==='analytics')&&typeof renderPace==='function'){renderPace();renderActivityChart();renderConversionChart();renderCalendarHeatmap();}
     if(id==='salary'&&typeof window.salaryOpen==='function')window.salaryOpen();
     if(id==='finance'&&typeof window.salesFinanceOpen==='function')window.salesFinanceOpen();
+    if(typeof window.salesV4Navigate==='function')window.salesV4Navigate(id);
     if(id==='contracts')loadMissingContractNumbers();
     window.scrollTo({top:0,behavior:'smooth'});
   }
@@ -70,6 +77,7 @@
     var manager=typeof isManager==='function'&&isManager();
     var items=[];
     if(manager)items.push(['funnel','📊','Воронка']);
+    if(v4Manager())items.push(['v4-overview','▦','Пульт руководителя'],['v4-clients','👥','Клиентская база'],['v4-products','▤','Продукты'],['v4-audit','◷','Журнал действий']);
     items.push(['contracts','✍️','Контрактинг'],['analytics','📈','Аналитика'],['summary','✅','Итоги'],['salary','💰','Зарплата'],['finance','💳','Финансы']);
     items.push(['report','🧾','Отчёт']);
     sheet.innerHTML='<div class="v13-more-sheet"><div class="v13-more-handle"></div><div class="v13-more-title"><b>Ещё</b><small>Дополнительные разделы</small></div><div class="v13-more-grid">'+items.map(function(x){return '<button type="button" data-v13-view="'+x[0]+'"><span>'+x[1]+'</span>'+x[2]+'</button>';}).join('')+'</div></div>';
@@ -82,6 +90,7 @@
     var sidebar=el('aside','v13-sidebar',
       '<div class="v13-brand"><div class="v13-logo">CB</div><div><b>CampBox Sales</b><small>Sales Coach · V13</small></div></div>'+
       '<nav class="v13-nav">'+
+      navButton('v4-overview','▦','Пульт руководителя')+navButton('v4-clients','👥','Клиентская база')+navButton('v4-products','▤','Продукты')+navButton('v4-audit','◷','Журнал действий')+
       navButton('today','⚡','Сегодня')+navButton('month','🎯','Месяц')+navButton('funnel','📊','Воронка')+
       navButton('contracts','✍️','Контрактинг')+navButton('team','👥','Команда')+navButton('analytics','📈','Аналитика')+
       navButton('summary','✅','Итоги')+navButton('report','🧾','Отчёт')+navButton('salary','💰','Зарплата')+navButton('finance','💳','Финансы')+
@@ -99,7 +108,7 @@
     }
 
     var host=el('div','v13-view-host');
-    ['today','month','funnel','contracts','team','analytics','summary','report','salary','finance'].forEach(function(id){
+    ['today','month','funnel','contracts','team','analytics','summary','report','salary','finance',...v4Pages].forEach(function(id){
       var s=el('section','v13-screen');s.id='v13-'+id;host.appendChild(s);
     });
     a.appendChild(host);
@@ -493,6 +502,9 @@
   function refresh(){
     if(!V.built)return;updateSide();
     var manager=typeof isManager==='function'&&isManager();
+    if(v4Pages.includes(V.view)&&!v4Manager()){go('today');return;}
+    v4Pages.forEach(function(id){document.querySelectorAll('[data-v13-view="'+id+'"]').forEach(function(b){b.hidden=!v4Manager();});});
+    document.querySelectorAll('[data-v4-manager-group]').forEach(function(b){b.hidden=!v4Manager();});
     document.querySelectorAll('[data-v13-view="report"]').forEach(function(b){b.style.display='';});
     document.querySelectorAll('.v13-nav [data-v13-view="salary"]').forEach(function(b){b.classList.add('salary-nav-separator');});
     renderMobileNav();renderMoreSheet();

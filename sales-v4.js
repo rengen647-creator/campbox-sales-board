@@ -119,15 +119,17 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
   async function request(q){const {data,error}=await q;if(error)throw error;return data}
   let epoch=0;
   function authorized(){return typeof isManager==='function'&&isManager()&&currentProfile?.active===true&&!!currentUser?.id;}
-  function mount(){
-    const host=document.getElementById('v13-finance');if(!host||!authorized())return;
+  const routes={'v4-overview':'overview','v4-clients':'clients','v4-products':'products','v4-audit':'audit',finance:'register'};
+  function mount(route){
+    const host=document.getElementById('v13-'+route);if(!host||!authorized()||!routes[route])return;
     if(host.querySelector('#salesV4Panel'))return;
     const owner=currentUser.id,token=++epoch;
     const active=()=>token===epoch&&authorized()&&currentUser.id===owner&&section.isConnected;
     const section=el('section',undefined,'card pad');section.id='salesV4Panel';
-    const heading=el('h2','Управление клиентами · Sales Board 4.0');const note=el('p','Реестры начислений: черновик → сверка → утверждение и закрытие.');const status=el('p');status.setAttribute('role','status');
+    const titles={'v4-overview':['Коммерческая сводка','Ключевые показатели и отклонения'], 'v4-clients':['Клиентская база','Карточка клиента, договоры и CRM'], 'v4-products':['Продуктовая матрица','Подключения и потенциал допродаж'], 'v4-audit':['История изменений','Последние изменения и версии реестров'],finance:['Финансовые реестры','Черновик → сверка → утверждение и закрытие']};
+    const heading=el('h2',titles[route][0]);const note=el('p',titles[route][1],'sales-v4-muted');const status=el('p');status.setAttribute('role','status');
     const actions=el('div',undefined,'sales-v4-actions');const content=el('div');section.append(heading,note,actions,status,content);host.prepend(section);
-    let data=null,register=null,closed=null,selectedMonth=month(),view='overview',clientId='',contractId='';
+    let data=null,register=null,closed=null,selectedMonth=month(),view=routes[route],clientId='',contractId='';
     const showError=e=>{if(active())status.textContent='Ошибка: '+(e?.message||String(e))};
     const run=fn=>async()=>{if(!active())return;try{status.textContent='Загрузка…';await fn();if(active())status.textContent='Готово'}catch(e){showError(e)}};
     async function refresh(){
@@ -141,12 +143,12 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     }
     function tabs(){
       actions.replaceChildren();
-      for(const [id,title] of [['overview','Пульт руководителя'],['register','Реестры начислений'],['terms','Тарифы'],['products','Продукты и CRM']]){
+      for(const [id,title] of (route==='finance'?[['register','Реестры начислений'],['terms','Тарифы'],['debt','Задолженность']]:[])){
         const b=button(title,()=>{view=id;render()});b.setAttribute('aria-pressed',String(view===id));actions.append(b);
       }
       actions.append(button('Обновить',run(refresh)));
     }
-    function render(){if(!active())return;tabs();content.replaceChildren();if(!data){content.append(el('p','Нажмите «Обновить» для загрузки данных.'));return}if(view==='overview')renderOverview();else if(view==='register')renderRegister();else if(view==='terms')renderTerms();else renderProducts();}
+    function render(){if(!active())return;tabs();content.replaceChildren();if(!data){content.append(el('p','Нажмите «Обновить» для загрузки данных.'));return}if(view==='overview')renderOverview();else if(view==='register')renderRegister();else if(view==='terms')renderTerms();else if(view==='debt')renderDebt();else if(view==='clients')renderClients();else if(view==='audit')renderAudit();else renderProducts();}
     function table(headers,rows){const wrap=el('div',undefined,'sales-v4-scroll');const t=el('table');const head=el('thead'),hr=el('tr');for(const h of headers)hr.append(el('th',h));head.append(hr);t.append(head);const body=el('tbody');for(const row of rows){const tr=el('tr');for(const x of row){const td=el('td');if(x instanceof Node)td.append(x);else td.textContent=x??'';tr.append(td)}body.append(tr)}t.append(body);wrap.append(t);return wrap;}
     const name=id=>data.clients.find(x=>x.id===id)?.client_name||'Неизвестный лагерь';
     function renderOverview(){
@@ -157,11 +159,15 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       const model=core.productMatrix(data.clients,data.contracts,data.products,data.overrides).filter(c=>c.active);
       const cards=el('div',undefined,'sales-v4-fields');
       const metric=(title,value,action)=>{const a=el('div',undefined,'card pad');a.append(el('p',title),el('h3',String(value)));if(action)a.append(button('Открыть',action));cards.append(a)};
-      metric('Активные лагеря',new Set(activeContracts.map(c=>c.client_id)).size,()=>{view='products';render()});
-      metric('Нет действующего тарифа',noTerms.length,()=>{view='terms';render()});
-      metric('Нет ссылок на Битрикс',model.filter(c=>{const x=data.crm.find(t=>t.client_id===c.client_id);return !x?.bitrix_campbox||!x?.bitrix_travelline}).length,()=>{view='products';render()});
-      metric('Нет номера договора',activeContracts.filter(c=>!c.contract_number?.trim()).length,()=>{view='terms';render()});
+      metric('Активные лагеря',new Set(activeContracts.map(c=>c.client_id)).size,()=>window.v13Go('v4-clients'));
+      metric('Нет действующего тарифа',noTerms.length,()=>window.salesV4OpenFinance('terms'));
+      metric('Нет ссылок на Битрикс',model.filter(c=>{const x=data.crm.find(t=>t.client_id===c.client_id);return !x?.bitrix_campbox||!x?.bitrix_travelline}).length,()=>window.v13Go('v4-clients'));
+      metric('Нет номера договора',activeContracts.filter(c=>!c.contract_number?.trim()).length,()=>window.v13Go('contracts'));
       content.append(cards,el('h3','Продуктовый охват'),table(['Продукт','Подключено','Не предложен','В работе','Не проверено'],core.productCodes.map(p=>[labels[p],model.filter(c=>c.products[p]==='connected').length,model.filter(c=>c.products[p]==='not_offered').length,model.filter(c=>['offered','connecting'].includes(c.products[p])).length,model.filter(c=>c.products[p]==='unknown').length])));
+      content.append(button('Открыть продуктовую матрицу',()=>window.v13Go('v4-products')),button('Открыть задолженность',()=>window.salesV4OpenFinance('debt')));
+      renderDebt(true);
+    }
+    function renderDebt(summaryOnly=false){
       const financial=el('div');content.append(el('h3','Финансовый контроль · CampBox'),financial);
       (async()=>{try{
         const [charges,payments]=await Promise.all([all('sales_finance_charges','id,contract_id,month,product_type,amount,due_date'),all('salary_payments','id,contract_id,client_id,payment_date,product_type,amount,status,event_type')]);
@@ -171,7 +177,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
         for(const c of charges){if(c.product_type!=='campbox'||c.month>now)continue;if(!by.has(c.contract_id))by.set(c.contract_id,[]);by.get(c.contract_id).push(c);}
         let total=0,overdue=0,missingDue=0;const rows=[];
         for(const [id,cs] of by){let available=paid.get(id)||0,bal=0,late=0;cs.sort((a,b)=>(a.due_date||a.month).localeCompare(b.due_date||b.month)||a.id.localeCompare(b.id));for(const c of cs){const sum=Math.round(Number(c.amount)*100),used=Math.min(sum,available);available-=used;const rem=sum-used;bal+=rem;if(!c.due_date&&rem)missingDue++;if(c.due_date&&c.due_date<now)late+=rem}if(bal){total+=bal;overdue+=late;const contract=data.contracts.find(c=>c.id===id);rows.push([name(contract?.client_id),contract?.contract_number||'—',rub(bal),rub(late),late]);}}
-        rows.sort((a,b)=>b[4]-a[4]);financial.append(el('p','Расчётная задолженность: '+rub(total)+' · из неё просрочено '+rub(overdue)+' · без срока оплаты: '+missingDue+' начислений'),el('p','Оценка по договору: подтверждённые поступления CampBox распределены по старейшим начислениям (FIFO). Без сверки начального сальдо и назначения платежа это не бухгалтерская дебиторская задолженность.'),table(['Лагерь','Договор','Остаток','Просрочено'],rows.map(r=>r.slice(0,4))));
+        rows.sort((a,b)=>b[4]-a[4]);financial.append(el('p','Расчётная задолженность: '+rub(total)+' · из неё просрочено '+rub(overdue)+' · без срока оплаты: '+missingDue+' начислений'),el('p','Оценка по договору: подтверждённые поступления CampBox распределены по старейшим начислениям (FIFO). Без сверки начального сальдо и назначения платежа это не бухгалтерская дебиторская задолженность.'),...(summaryOnly?[]:[table(['Лагерь','Договор','Остаток','Просрочено'],rows.map(r=>r.slice(0,4)))]));
       }catch(e){if(financial.isConnected)financial.textContent='Не удалось загрузить финансовый контроль: '+e.message;}})();
     }
     function renderRegister(){
@@ -209,25 +215,57 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       const missing=list.filter(c=>!data.terms.some(t=>t.contract_id===c.id));
       content.append(el('h3','Без условий начисления: '+missing.length),table(['Лагерь','Договор'],missing.map(c=>[button(name(c.client_id),()=>{contractId=c.id;render()}),c.contract_number||'—'])));
     }
+    function renderClients(){
+      const search=input('search');search.placeholder='Название лагеря';const filter=select([['all','Все клиенты'],['active','Активные'],['inactive','Неактивные'],['missing','Без ссылок CRM']]);
+      const opts=el('div',undefined,'sales-v4-actions');field(opts,'Поиск',search);field(opts,'Статус',filter);content.append(opts);
+      const listing=el('div'),detail=el('div',undefined,'sales-v4-detail');content.append(listing,detail);
+      const model=core.productMatrix(data.clients,data.contracts,data.products,data.overrides);
+      const link=(title,raw)=>{if(!raw)return '—';try{const a=el('a',title);a.href=validUrl(raw);a.target='_blank';a.rel='noopener noreferrer';return a}catch{return '—'}};
+      const draw=()=>{const rows=model.filter(c=>c.client_name.toLocaleLowerCase('ru').includes(search.value.toLocaleLowerCase('ru'))&&(filter.value==='all'||filter.value==='active'&&c.active||filter.value==='inactive'&&!c.active||filter.value==='missing'&&(!data.crm.find(x=>x.client_id===c.client_id)?.bitrix_campbox||!data.crm.find(x=>x.client_id===c.client_id)?.bitrix_travelline))).sort((a,b)=>a.client_name.localeCompare(b.client_name,'ru'));
+        listing.replaceChildren(el('p',rows.length+' клиентов'),table(['Лагерь','Статус','Договоры','Продукты','Битрикс CampBox','Битрикс TravelLine'],rows.map(c=>{const m=data.crm.find(x=>x.client_id===c.client_id)||{};return [button(c.client_name,()=>{clientId=c.client_id;drawDetail();detail.scrollIntoView({block:'nearest'})}),c.active?'Активен':'Неактивен',String(data.contracts.filter(x=>x.client_id===c.client_id).length),Object.values(c.products).filter(x=>x==='connected').length+' подключено',link('Открыть',m.bitrix_campbox),link('Открыть',m.bitrix_travelline)]})));};
+      const drawDetail=()=>{detail.replaceChildren();const c=model.find(x=>x.client_id===clientId);if(!c)return;detail.append(el('h3',c.client_name),el('p',c.active?'Активный клиент':'Неактивный клиент'));const meta=data.crm.find(x=>x.client_id===clientId)||{};const box=el('div',undefined,'sales-v4-fields');
+        const cb=field(box,'Битрикс CampBox',input('url',meta.bitrix_campbox||''));const tl=field(box,'Битрикс TravelLine',input('url',meta.bitrix_travelline||''));detail.append(box);
+        for(const [title,raw] of [['Открыть CampBox',meta.bitrix_campbox],['Открыть TravelLine',meta.bitrix_travelline]])if(raw){const a=link(title,raw);if(a instanceof Node)detail.append(a)}
+        const id=c.client_id;detail.append(button('Сохранить ссылки',run(async()=>{await request(sb.from('sales_v4_client_crm').upsert({client_id:id,bitrix_campbox:validUrl(cb.value),bitrix_travelline:validUrl(tl.value),updated_at:new Date().toISOString()}));await refresh()})));
+        detail.append(el('h3','Договоры и условия'),table(['Договор','Подписан','Статус','Начало начислений','Минимум / фикс.'],data.contracts.filter(x=>x.client_id===id).map(x=>{const t=data.terms.filter(t=>t.contract_id===x.id&&t.effective_month<=new Date().toISOString().slice(0,7)+'-01').sort((a,b)=>b.effective_month.localeCompare(a.effective_month))[0];return [x.contract_number||'Без номера',x.signed_date||'—',x.status,t?.billing_start||'Не задано',t?rub(t.minimum_cents):'—']})));
+        detail.append(el('h3','Подключённые продукты'),el('p',core.productCodes.filter(p=>c.products[p]==='connected').map(p=>labels[p]).join(' · ')||'Нет подтверждённых подключений'),button('Перейти к продуктам',()=>window.v13Go('v4-products')),button('Перейти к тарифам',()=>window.salesV4OpenFinance('terms')));
+      };
+      search.oninput=draw;filter.onchange=draw;draw();drawDetail();
+    }
     function renderProducts(){
       const model=core.productMatrix(data.clients,data.contracts,data.products,data.overrides);
       const search=input('search');search.placeholder='Поиск лагеря';const product=select([['all','Все продукты'],...Object.entries(labels)]);const filter=select([['all','Все статусы'],...Object.entries(states)]);
       const opts=el('div',undefined,'sales-v4-actions');field(opts,'Поиск',search);field(opts,'Продукт',product);field(opts,'Статус',filter);content.append(opts);
-      const matrix=el('div'),detail=el('div');content.append(matrix,detail);
-      const draw=()=>{const chosen=product.value,cols=chosen==='all'?core.productCodes:[chosen];const rows=model.filter(c=>c.client_name.toLocaleLowerCase('ru').includes(search.value.toLocaleLowerCase('ru'))&&(filter.value==='all'||cols.some(p=>c.products[p]===filter.value)));
-        matrix.replaceChildren(el('p',`${rows.length} клиентов · ${model.filter(c=>c.active).length} активных`),table(['Лагерь',...cols.map(p=>labels[p])],rows.map(c=>[button(c.client_name,()=>{clientId=c.client_id;drawDetail()}),...cols.map(p=>states[c.products[p]])])));};
-      const drawDetail=()=>{detail.replaceChildren();const c=model.find(x=>x.client_id===clientId);if(!c)return;detail.append(el('h3',c.client_name));const meta=data.crm.find(x=>x.client_id===clientId)||{};const box=el('div',undefined,'sales-v4-fields');
-        const cb=field(box,'Битрикс CampBox',input('url',meta.bitrix_campbox||''));const tl=field(box,'Битрикс TravelLine',input('url',meta.bitrix_travelline||''));detail.append(box);
-        for(const [title,raw] of [['Открыть CampBox',meta.bitrix_campbox],['Открыть TravelLine',meta.bitrix_travelline]])if(raw){try{const a=el('a',title);a.href=validUrl(raw);a.target='_blank';a.rel='noopener noreferrer';detail.append(a,el('span',' · '))}catch{}}
-        const id=c.client_id;detail.append(button('Сохранить ссылки',run(async()=>{await request(sb.from('sales_v4_client_crm').upsert({client_id:id,bitrix_campbox:validUrl(cb.value),bitrix_travelline:validUrl(tl.value),updated_at:new Date().toISOString()}));await refresh()})));
-        const fields=el('div',undefined,'sales-v4-fields');for(const code of core.productCodes){const old=data.overrides.find(o=>o.client_id===id&&o.product_type===code);const group=el('div');const st=field(group,labels[code],select(Object.entries(states),c.products[code]));const date=field(group,'Дата подключения',input('date',old?.connected_on||''));const comment=field(group,'Комментарий',input('text',old?.note||''));group.append(button('Сохранить',run(async()=>{await request(sb.from('sales_v4_product_status').upsert({client_id:id,product_type:code,status:st.value,connected_on:date.value||null,note:comment.value,updated_at:new Date().toISOString()},{onConflict:'client_id,product_type'}));await refresh()})));fields.append(group)}detail.append(fields);};
+      const matrix=el('div'),detail=el('div',undefined,'sales-v4-detail');content.append(matrix,detail);
+      const cards=el('div',undefined,'sales-v4-fields');content.insertBefore(cards,opts);
+      for(const p of core.productCodes){const a=el('div',undefined,'sales-v4-metric');const active=model.filter(c=>c.active);a.append(el('span',labels[p]),el('strong',active.filter(c=>c.products[p]==='connected').length+' / '+active.length),button('Показать',()=>{product.value=p;draw()}));cards.append(a);}
+      const draw=()=>{const chosen=product.value,cols=chosen==='all'?core.productCodes:[chosen];const rows=model.filter(c=>c.client_name.toLocaleLowerCase('ru').includes(search.value.toLocaleLowerCase('ru'))&&(filter.value==='all'||cols.some(p=>c.products[p]===filter.value))).sort((a,b)=>a.client_name.localeCompare(b.client_name,'ru'));
+        matrix.replaceChildren(el('p',rows.length+' клиентов'),table(['Лагерь',...cols.map(p=>labels[p])],rows.map(c=>[button(c.client_name,()=>{clientId=c.client_id;drawDetail();detail.scrollIntoView({block:'nearest'})}),...cols.map(p=>{const b=el('span',states[c.products[p]],'sales-v4-product-state');b.dataset.state=c.products[p];return b})])));};
+      const drawDetail=()=>{detail.replaceChildren();const c=model.find(x=>x.client_id===clientId);if(!c)return;detail.append(el('h3',c.client_name));const id=c.client_id;
+        const fields=el('div',undefined,'sales-v4-fields');for(const code of core.productCodes){const old=data.overrides.find(o=>o.client_id===id&&o.product_type===code);const group=el('div',undefined,'sales-v4-metric');const st=field(group,labels[code],select(Object.entries(states),c.products[code]));const date=field(group,'Дата подключения',input('date',old?.connected_on||''));const comment=field(group,'Комментарий',input('text',old?.note||''));group.append(button('Сохранить',run(async()=>{await request(sb.from('sales_v4_product_status').upsert({client_id:id,product_type:code,status:st.value,connected_on:date.value||null,note:comment.value,updated_at:new Date().toISOString()},{onConflict:'client_id,product_type'}));await refresh()})));fields.append(group)}detail.append(fields);};
       search.oninput=draw;product.onchange=draw;filter.onchange=draw;draw();drawDetail();
     }
+    function renderAudit(){
+      const body=el('div');content.append(body);
+      const actor=id=>!id?'Система':(typeof profiles!=='undefined'&&Array.isArray(profiles)?profiles.find(p=>p.id===id)?.full_name:null)||id;
+      const entity={sales_v4_billing_terms:'Тариф',sales_v4_client_crm:'CRM-ссылки',sales_v4_product_status:'Продукт'};
+      const timestamp=v=>v?new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}):'—';
+      (async()=>{try{const [events,revisions,closedMonths]=await Promise.all([
+        request(sb.from('sales_v4_audit').select('id,entity,action,old_data,new_data,actor_id,created_at').order('id',{ascending:false}).range(0,199)),
+        request(sb.from('sales_v4_register_revisions').select('revision,month,version,parent_version,created_at,created_by').order('revision',{ascending:false}).range(0,99)),
+        request(sb.from('sales_v4_closed_months').select('month,version,row_count,total_cents,closed_at,closed_by').order('month',{ascending:false}).range(0,99))
+      ]);if(!active()||!body.isConnected)return;
+      body.append(el('h3','Изменения справочников · последние 200'),table(['Дата (МСК)','Автор','Раздел','Клиент / договор','Действие','Подробности'],events.map(e=>{const a=e.new_data||{},c=data.contracts.find(x=>x.id===a.contract_id);const details=el('details');details.append(el('summary','Смотреть'),el('pre',JSON.stringify({было:e.old_data,стало:e.new_data},null,2)));return [timestamp(e.created_at),actor(e.actor_id),entity[e.entity]||e.entity,name(a.client_id||c?.client_id),e.action==='INSERT'?'Создание':'Изменение',details]})),el('h3','Версии реестров · последние 100'),table(['Период','Дата (МСК)','Автор','Версия'],revisions.map(r=>[r.month,timestamp(r.created_at),actor(r.created_by),r.version])),el('h3','Закрытые месяцы · последние 100'),table(['Период','Дата (МСК)','Автор','Начисления','Сумма с НДС'],closedMonths.map(r=>[r.month,timestamp(r.closed_at),actor(r.closed_by),String(r.row_count),rub(r.total_cents)])));
+      }catch(e){if(body.isConnected)body.textContent='Не удалось загрузить журнал: '+e.message;}})();
+    }
+    section.salesV4SelectView=next=>{if(route==='finance'&&['register','terms','debt'].includes(next)){view=next;render()}};
     tabs();render();run(refresh)();
   }
   const old=window.salesFinanceOpen;
-  window.salesFinanceOpen=function(...args){const result=old?.apply(this,args);if(authorized())mount();else document.getElementById('salesV4Panel')?.remove();return result};
-  // Remove manager-only DOM on logout or role switch even if no finance navigation follows.
-  setInterval(()=>{if(!authorized()){const p=document.getElementById('salesV4Panel');if(p){epoch++;p.remove()}}},1000);
+  function unmount(){const p=document.getElementById('salesV4Panel');if(p){epoch++;p.remove()}}
+  window.salesV4Navigate=function(route){const p=document.getElementById('salesV4Panel');if(!authorized()||!routes[route]){unmount();return;}if(p?.parentElement?.id==='v13-'+route)return;unmount();mount(route);};
+  window.salesV4OpenFinance=function(view){window.v13Go('finance');document.getElementById('salesV4Panel')?.salesV4SelectView?.(view)};
+  // Remove manager-only data from DOM on logout or role switch.
+  setInterval(()=>{if(!authorized()){unmount();document.querySelectorAll('[data-v13-view^="v4-"],[data-v4-manager-group]').forEach(n=>n.hidden=true);}},500);
 })(window.SalesV4Core,window.createSalesV4RegisterExcel);
 })();

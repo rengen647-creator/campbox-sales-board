@@ -15,12 +15,12 @@ function mount(){
  const personal=$('personalStrip');if(personal){personal.classList.add('os3-personal');$('v13-today').append(personal);disclose(personal,'Мой день в цифрах');}
  const nav=document.querySelector('.v13-nav');
  if(nav){
-  const groups=[['Работа',['today','month','funnel','contracts']],['Аналитика',['analytics','summary']],['Управление',['finance','team','salary','report']]];
+  const groups=[['Руководитель',['v4-overview','v4-clients','v4-products']],['Продажи',['today','month','funnel','contracts']],['Аналитика',['analytics','summary']],['Управление',['finance','team','salary','report','v4-audit']]];
   const nodes=new Map([...nav.querySelectorAll('[data-v13-view]')].map(n=>[n.dataset.v13View,n]));
   // Superseded subsection filters would conceal relocated cards. Remove their controls and reset all panels.
   if(window.v13ResetSubsections)window.v13ResetSubsections();
   nav.querySelectorAll('.v13-safe-subnav').forEach(n=>n.remove());
-  groups.forEach(([title,ids])=>{nav.append(E('div','os3-nav-group',title));ids.forEach(id=>{const n=nodes.get(id);if(n)nav.append(n);});});
+  groups.forEach(([title,ids])=>{const label=E('div','os3-nav-group',title);if(title==='Руководитель'){label.dataset.v4ManagerGroup='1';label.hidden=!(typeof isManager==='function'&&isManager()&&currentProfile?.active===true&&!!currentUser?.id);}nav.append(label);ids.forEach(id=>{const n=nodes.get(id);if(n)nav.append(n);});});
  }
  nav?.querySelectorAll('.cb-group').forEach(n=>n.remove());
  // OS3 owns the final sidebar. Add Retention AFTER deleting legacy navigation groups.
