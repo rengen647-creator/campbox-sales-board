@@ -82,16 +82,20 @@ begin
  end loop;
 end $$;
 -- Draft creation is atomic and idempotent. Only closed months; no ledger writes.
-create function sales_v4_private.generate_register(p_month date) returns jsonb
+create function sales_v4_private.generate_register(p_month date,p_refresh boolean) returns jsonb
 language plpgsql security definer set search_path='' as $$
-declare v uuid:=gen_random_uuid(); result jsonb; last_day date; m text;
+declare v uuid:=gen_random_uuid(); result jsonb; previous jsonb; last_day date; m text;
 begin
  if not (session_user='postgres' and auth.uid() is null) and not coalesce(public.is_manager(),false) then raise exception 'Forbidden' using errcode='42501'; end if;
  if p_month is null or extract(day from p_month)<>1 or p_month>=date_trunc('month',now() at time zone 'Europe/Moscow')::date then raise exception 'Only closed months are supported'; end if;
  last_day:=(p_month+interval '1 month')::date; m:=to_char(p_month,'YYYY-MM');
  perform pg_advisory_xact_lock(hashtext('sales_v4_register:'||m));
  select payload into result from public.sales_v4_registers where month=p_month;
- if found then return coalesce((select payload from public.sales_v4_register_revisions where month=p_month order by revision desc limit 1),result); end if;
+ if found then
+  previous:=coalesce((select payload from public.sales_v4_register_revisions where month=p_month order by revision desc limit 1),result);
+  if p_refresh is distinct from true then return previous; end if;
+  if exists(select 1 from public.sales_v4_closed_months where month=p_month) then raise exception 'Month already closed'; end if;
+ end if;
  with candidates as (
  select c.id contract_id,c.client_id,t.type,t.minimum_cents,t.vat_bps,
  case
@@ -114,19 +118,24 @@ begin
  select jsonb_build_object('month',m,'version',v::text,
  'rows',coalesce(jsonb_agg(jsonb_build_object('contract_id',contract_id,'client_id',client_id,'month',m,'version',v::text,'base_cents',minimum_cents,'vat_bps',vat_bps,'vat_cents',vat_cents,'total_cents',minimum_cents+vat_cents,'basis',case when type='fixed' then 'fixed' else 'minimum_pending_turnover' end) order by contract_id) filter(where reason is null),'[]'::jsonb),
  'excluded',coalesce(jsonb_agg(jsonb_build_object('contract_id',contract_id,'client_id',client_id,'reason',reason) order by contract_id) filter(where reason is not null),'[]'::jsonb)) into result from calc;
- insert into public.sales_v4_registers(month,version,payload,created_by) values(p_month,v,result,auth.uid());
+ if previous is null then
+  insert into public.sales_v4_registers(month,version,payload,created_by) values(p_month,v,result,auth.uid());
+ else
+  insert into public.sales_v4_register_revisions(month,version,parent_version,payload,changes,created_by)
+  values(p_month,v,(previous->>'version')::uuid,result,'[]'::jsonb,auth.uid());
+ end if;
  return result;
 end $$;
 -- The private functions are the only application path to register inserts.
 grant usage on schema sales_v4_private to authenticated;
-revoke all on function sales_v4_private.generate_register(date) from public,anon,authenticated;
-grant execute on function sales_v4_private.generate_register(date) to authenticated;
-create function public.sales_v4_generate_register(p_month date) returns jsonb
+revoke all on function sales_v4_private.generate_register(date,boolean) from public,anon,authenticated;
+grant execute on function sales_v4_private.generate_register(date,boolean) to authenticated;
+create function public.sales_v4_generate_register(p_month date,p_refresh boolean default false) returns jsonb
 language sql security invoker set search_path='' as $$
- select sales_v4_private.generate_register(p_month)
+ select sales_v4_private.generate_register(p_month,p_refresh)
 $$;
-revoke all on function public.sales_v4_generate_register(date) from public,anon,authenticated;
-grant execute on function public.sales_v4_generate_register(date) to authenticated;
+revoke all on function public.sales_v4_generate_register(date,boolean) from public,anon,authenticated;
+grant execute on function public.sales_v4_generate_register(date,boolean) to authenticated;
 
 create function sales_v4_private.apply_corrections(p_month date,p_version uuid,p_changes jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$

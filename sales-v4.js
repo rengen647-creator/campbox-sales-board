@@ -127,7 +127,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     const section=el('section',undefined,'card pad');section.id='salesV4Panel';
     const heading=el('h2','Управление клиентами · Sales Board 4.0');const note=el('p','Реестры начислений: черновик → сверка → утверждение и закрытие.');const status=el('p');status.setAttribute('role','status');
     const actions=el('div',undefined,'sales-v4-actions');const content=el('div');section.append(heading,note,actions,status,content);host.prepend(section);
-    let data=null,register=null,closed=null,selectedMonth=month(),view='register',clientId='',contractId='';
+    let data=null,register=null,closed=null,selectedMonth=month(),view='overview',clientId='',contractId='';
     const showError=e=>{if(active())status.textContent='Ошибка: '+(e?.message||String(e))};
     const run=fn=>async()=>{if(!active())return;try{status.textContent='Загрузка…';await fn();if(active())status.textContent='Готово'}catch(e){showError(e)}};
     async function refresh(){
@@ -141,17 +141,43 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     }
     function tabs(){
       actions.replaceChildren();
-      for(const [id,title] of [['register','Реестры начислений'],['terms','Тарифы'],['products','Продукты и CRM']]){
+      for(const [id,title] of [['overview','Пульт руководителя'],['register','Реестры начислений'],['terms','Тарифы'],['products','Продукты и CRM']]){
         const b=button(title,()=>{view=id;render()});b.setAttribute('aria-pressed',String(view===id));actions.append(b);
       }
       actions.append(button('Обновить',run(refresh)));
     }
-    function render(){if(!active())return;tabs();content.replaceChildren();if(!data){content.append(el('p','Нажмите «Обновить» для загрузки данных.'));return}if(view==='register')renderRegister();else if(view==='terms')renderTerms();else renderProducts();}
+    function render(){if(!active())return;tabs();content.replaceChildren();if(!data){content.append(el('p','Нажмите «Обновить» для загрузки данных.'));return}if(view==='overview')renderOverview();else if(view==='register')renderRegister();else if(view==='terms')renderTerms();else renderProducts();}
     function table(headers,rows){const wrap=el('div',undefined,'sales-v4-scroll');const t=el('table');const head=el('thead'),hr=el('tr');for(const h of headers)hr.append(el('th',h));head.append(hr);t.append(head);const body=el('tbody');for(const row of rows){const tr=el('tr');for(const x of row){const td=el('td');if(x instanceof Node)td.append(x);else td.textContent=x??'';tr.append(td)}body.append(tr)}t.append(body);wrap.append(t);return wrap;}
     const name=id=>data.clients.find(x=>x.id===id)?.client_name||'Неизвестный лагерь';
+    function renderOverview(){
+      const activeContracts=data.contracts.filter(c=>c.status==='active'&&data.clients.some(x=>x.id===c.client_id&&x.active));
+      const m=new Date().toISOString().slice(0,7);
+      const effective=c=>data.terms.filter(t=>t.contract_id===c.id&&t.effective_month<=m+'-01').sort((a,b)=>b.effective_month.localeCompare(a.effective_month))[0];
+      const noTerms=activeContracts.filter(c=>!effective(c));
+      const model=core.productMatrix(data.clients,data.contracts,data.products,data.overrides).filter(c=>c.active);
+      const cards=el('div',undefined,'sales-v4-fields');
+      const metric=(title,value,action)=>{const a=el('div',undefined,'card pad');a.append(el('p',title),el('h3',String(value)));if(action)a.append(button('Открыть',action));cards.append(a)};
+      metric('Активные лагеря',new Set(activeContracts.map(c=>c.client_id)).size,()=>{view='products';render()});
+      metric('Нет действующего тарифа',noTerms.length,()=>{view='terms';render()});
+      metric('Нет ссылок на Битрикс',model.filter(c=>{const x=data.crm.find(t=>t.client_id===c.client_id);return !x?.bitrix_campbox||!x?.bitrix_travelline}).length,()=>{view='products';render()});
+      metric('Нет номера договора',activeContracts.filter(c=>!c.contract_number?.trim()).length,()=>{view='terms';render()});
+      content.append(cards,el('h3','Продуктовый охват'),table(['Продукт','Подключено','Не предложен','В работе','Не проверено'],core.productCodes.map(p=>[labels[p],model.filter(c=>c.products[p]==='connected').length,model.filter(c=>c.products[p]==='not_offered').length,model.filter(c=>['offered','connecting'].includes(c.products[p])).length,model.filter(c=>c.products[p]==='unknown').length])));
+      const financial=el('div');content.append(el('h3','Финансовый контроль · CampBox'),financial);
+      (async()=>{try{
+        const [charges,payments]=await Promise.all([all('sales_finance_charges','id,contract_id,month,product_type,amount,due_date'),all('salary_payments','id,contract_id,client_id,payment_date,product_type,amount,status,event_type')]);
+        if(!active()||!financial.isConnected)return;
+        const now=new Date().toISOString().slice(0,10),by=new Map(),paid=new Map();
+        for(const p of payments){if(p.product_type!=='campbox'||p.event_type!=='payment'||!['confirmed','paid'].includes(p.status)||p.payment_date>now||!p.contract_id)continue;paid.set(p.contract_id,(paid.get(p.contract_id)||0)+Math.round(Number(p.amount)*100));}
+        for(const c of charges){if(c.product_type!=='campbox'||c.month>now)continue;if(!by.has(c.contract_id))by.set(c.contract_id,[]);by.get(c.contract_id).push(c);}
+        let total=0,overdue=0,missingDue=0;const rows=[];
+        for(const [id,cs] of by){let available=paid.get(id)||0,bal=0,late=0;cs.sort((a,b)=>(a.due_date||a.month).localeCompare(b.due_date||b.month)||a.id.localeCompare(b.id));for(const c of cs){const sum=Math.round(Number(c.amount)*100),used=Math.min(sum,available);available-=used;const rem=sum-used;bal+=rem;if(!c.due_date&&rem)missingDue++;if(c.due_date&&c.due_date<now)late+=rem}if(bal){total+=bal;overdue+=late;const contract=data.contracts.find(c=>c.id===id);rows.push([name(contract?.client_id),contract?.contract_number||'—',rub(bal),rub(late),late]);}}
+        rows.sort((a,b)=>b[4]-a[4]);financial.append(el('p','Расчётная задолженность: '+rub(total)+' · из неё просрочено '+rub(overdue)+' · без срока оплаты: '+missingDue+' начислений'),el('p','Оценка по договору: подтверждённые поступления CampBox распределены по старейшим начислениям (FIFO). Без сверки начального сальдо и назначения платежа это не бухгалтерская дебиторская задолженность.'),table(['Лагерь','Договор','Остаток','Просрочено'],rows.map(r=>r.slice(0,4))));
+      }catch(e){if(financial.isConnected)financial.textContent='Не удалось загрузить финансовый контроль: '+e.message;}})();
+    }
     function renderRegister(){
       const row=el('div',undefined,'sales-v4-actions');const p=field(row,'Месяц',input('month',selectedMonth));p.onchange=()=>{selectedMonth=p.value;register=null;closed=null;render()};
       row.append(button('Открыть / сформировать черновик',run(async()=>{const target=selectedMonth;const r=await request(sb.rpc('sales_v4_generate_register',{p_month:target+'-01'}));const locked=await request(sb.from('sales_v4_closed_months').select('*').eq('month',target+'-01').maybeSingle());if(active()&&selectedMonth===target){register=r;closed=locked;render()}})));content.append(row);
+      if(register&&!closed){row.append(button('Пересобрать черновик',run(async()=>{if(!window.confirm('Пересобрать реестр по текущим условиям? Ранее загруженные корректировки сохранятся в истории, но не перенесутся в новую версию.'))return;const target=selectedMonth;const r=await request(sb.rpc('sales_v4_generate_register',{p_month:target+'-01',p_refresh:true}));if(active()&&selectedMonth===target){register=r;render()}})))}
       if(!register){content.append(el('p','Реестр формируется за завершённый месяц. Неясные условия и паузы попадают в исключения.'));return}
       content.append(el('h3',`${register.rows.length} договоров · ${rub(register.rows.reduce((s,r)=>s+r.total_cents,0))} с НДС`));
       const names=Object.fromEntries(data.clients.map(c=>[c.id,c.client_name]));
