@@ -17,6 +17,11 @@ async function poll(fn){for(let n=0;n<50;n++){if(await fn())return;await new Pro
  await db.query(fs.readFileSync('tests/integration/csm-function.sql','utf8')+';');
  await db.query(fs.readFileSync('migration_2026-10-14_sales_signed_to_csm.sql','utf8'));
  await db.query(fs.readFileSync('tests/integration/training-handoff-fixture.sql','utf8'));
+ await db.query(fs.readFileSync('migrations/20261103_sales_status_credit_month.sql','utf8'));
+ await db.query(fs.readFileSync('migrations/20261118_site_motivation_once.sql','utf8'));
+ // Align old finance fixture with the live ledger's product dimension before applying V4.
+ await db.query("alter table public.sales_finance_charges add column if not exists product_type text not null default 'campbox'; alter table public.sales_finance_charges drop constraint if exists sales_finance_charges_contract_id_month_key; create unique index if not exists sales_finance_charges_contract_month_product_uidx on public.sales_finance_charges(contract_id,month,product_type)");
+ await db.query(fs.readFileSync('implementation/sales-v4/schema-staging.sql','utf8'));
  const admin=createClient(api,secret,{auth:{persistSession:false,autoRefreshToken:false}}),password='Disposable-Local-QA-2026!';const users={};
  for(const role of ['employee','manager']){const email=role+'@example.invalid';const r=await admin.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{full_name:'QA '+role}});if(r.error)throw r.error;users[role]={id:r.data.user.id,email};await db.query('update profiles set active=true,role=$1 where id=$2',[role,r.data.user.id]);}
  const date=new Date().toISOString().slice(0,10),month=date.slice(0,7)+'-01';
@@ -50,6 +55,10 @@ async function poll(fn){for(let n=0;n<50;n++){if(await fn())return;await new Pro
  const contractCount=await db.query('select count(*)::int as n from salary_contracts');assert.equal(contractCount.rows[0].n,2,'Handoff must not create salary cycles');
  await page.reload();await page.waitForFunction(()=>typeof currentProfile!=='undefined'&&currentProfile?.active&&!isLoading);await page.evaluate(()=>openContracts(currentUser.id));assert.equal(await page.locator('#contractList input[oninput*="client"]').inputValue(),'Isolated QA '+role);
  checks.push(role+': signed contract persisted; repeated handoff creates exactly one CSM record; no salary cycle');
+ const v4=await page.evaluate(async()=>{const r=await sb.from('sales_v4_billing_terms').select('contract_id');const rpc=await sb.rpc('sales_v4_generate_register',{p_month:null});return {readError:r.error?.message||null,rpcCode:rpc.error?.code||null,rpcMessage:rpc.error?.message||null};});
+ assert.equal(v4.readError,null);
+ if(role==='employee')assert.equal(v4.rpcCode,'42501');else assert.match(v4.rpcMessage||'',/Only closed months/);
+ checks.push(role+': V4 PostgREST access and server-side RPC role checked');
  const visibility=await page.evaluate(async()=>{const r=await sb.from('salary_contracts').select('contractor_id');if(r.error)throw r.error;return r.data;});assert.equal(visibility.length,role==='employee'?1:2);if(role==='employee')assert.equal(visibility[0].contractor_id,users.employee.id);
  if(role==='employee'){
  const denied=await page.evaluate(async({other,date,month})=>{
