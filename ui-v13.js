@@ -365,7 +365,7 @@
       '<div class="v13-manager-columns"><div class="v13-coach-box"><h4>Что получается</h4><ul>'+(good.length?good.map(function(x){return '<li>'+h(x.label)+': '+h(x.diagnosis)+'</li>';}).join(''):'<li>Нужно больше данных для устойчивого вывода.</li>')+'</ul></div><div class="v13-coach-box"><h4>Что тянет вниз</h4><ul>'+(weak.length?weak.slice(0,4).map(function(x){return '<li>'+h(x.label)+': '+h(x.fact)+' при ориентире '+h(x.guide)+'</li>';}).join(''):'<li>Критичных просадок нет.</li>')+(cr.over7?'<li>Контрактинг: '+cr.over7+' договор(а) старше 7 дней.</li>':'')+'</ul></div></div>'+
       '<div class="v13-coach-box" style="margin-top:8px;border-color:rgba(163,109,245,.35)"><h4>Фокус Coach</h4><p>'+h(actionFor(weak[0]))+'</p></div>';
     clientActions(box,id);
-    if(isManager()){var moneyButton=el('button','btn','Поступления менеджера');moneyButton.type='button';moneyButton.onclick=function(){if(window.salesFinanceFor)window.salesFinanceFor(id);go('finance');};box.append(moneyButton);}
+    if(isManager()){var moneyButton=el('button','btn','Поступления менеджера');moneyButton.type='button';moneyButton.onclick=function(){go('finance');if(window.salesFinanceFor)window.salesFinanceFor(id);window.salesV4OpenFinance?.('receipts');};box.append(moneyButton);}
     var close=document.getElementById('v13ManagerClose');if(close)close.addEventListener('click',function(){V.managerOpen=false;renderTeam();setTimeout(function(){var g=document.getElementById('v13TeamGrid');if(g)g.scrollIntoView({behavior:'smooth',block:'start'});},30);});
   }
 
