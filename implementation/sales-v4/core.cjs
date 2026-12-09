@@ -20,12 +20,12 @@ function salesV4Core(){
       if(t.billing_start>=end){reject('not_started');continue}
       if(t.billing_start>start){reject('partial_month_review');continue}
       if(t.suspended===true){reject('suspended');continue}
-      if(t.suspended!==false||!['fixed','percent_min'].includes(t.type)||!cents(t.minimum_cents)||!Number.isInteger(t.vat_bps)||t.vat_bps<0||t.vat_bps>10000){reject('incomplete_tariff');continue}
-      if(t.type==='percent_min'&&(!Number.isInteger(t.rate_bps)||t.rate_bps<0||t.rate_bps>10000)){reject('incomplete_tariff');continue}
+      if(t.suspended!==false||!['fixed','percent_min','percent_only'].includes(t.type)||!cents(t.minimum_cents)||!Number.isInteger(t.vat_bps)||t.vat_bps<0||t.vat_bps>10000){reject('incomplete_tariff');continue}
+      if(t.type!=='fixed'&&(!Number.isInteger(t.rate_bps)||t.rate_bps<0||t.rate_bps>10000||t.type==='percent_only'&&t.minimum_cents!==0)){reject('incomplete_tariff');continue}
       const turnover=t.turnover_month===month&&cents(t.turnover_cents)?t.turnover_cents:null;
-      const base=t.type==='fixed'||turnover===null?t.minimum_cents:Math.max(t.minimum_cents,rateAmount(turnover,t.rate_bps));
+      const base=t.type==='percent_only'?(turnover===null?0:rateAmount(turnover,t.rate_bps)):t.type==='fixed'||turnover===null?t.minimum_cents:Math.max(t.minimum_cents,rateAmount(turnover,t.rate_bps));
       const vat=rateAmount(base,t.vat_bps);
-      rows.push({contract_id:c.id,client_id:c.client_id,month,version,base_cents:base,vat_bps:t.vat_bps,vat_cents:vat,total_cents:money(base+vat),basis:t.type==='fixed'?'fixed':turnover===null?'minimum_pending_turnover':base===t.minimum_cents?'minimum':'turnover'});
+      rows.push({contract_id:c.id,client_id:c.client_id,month,version,base_cents:base,vat_bps:t.vat_bps,vat_cents:vat,total_cents:money(base+vat),basis:t.type==='fixed'?'fixed':t.type==='percent_only'?(turnover===null?'percent_pending_turnover':'turnover'):turnover===null?'minimum_pending_turnover':base===t.minimum_cents?'minimum':'turnover'});
     }
     return {month,version,rows,excluded};
   }
@@ -37,7 +37,7 @@ function salesV4Core(){
       if(seen.has(r.contract_id)){errors.push('duplicate:'+r.contract_id);continue}seen.add(r.contract_id);
       if(!o||r.client_id!==o.client_id||r.month!==register.month||r.version!==register.version){errors.push('identity_or_version:'+r.contract_id);continue}
       if(!cents(r.base_cents)){errors.push('invalid_amount:'+r.contract_id);continue}
-      if(r.base_cents===o.base_cents)continue;
+      if(r.base_cents===o.base_cents&&(o.basis!=='percent_pending_turnover'||!String(r.reason||'').trim()))continue;
       if(typeof r.reason!=='string'||!r.reason.trim()){errors.push('missing_reason:'+r.contract_id);continue}
       const vat=rateAmount(r.base_cents,o.vat_bps);
       changes.push({contract_id:r.contract_id,client_id:o.client_id,old_base_cents:o.base_cents,new_base_cents:r.base_cents,vat_cents:vat,total_cents:money(r.base_cents+vat),reason:r.reason.trim()});

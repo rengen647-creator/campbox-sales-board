@@ -12,6 +12,7 @@ function runTests(api, assert){
  check(make().rows[0].basis,'minimum_pending_turnover');
  check(make({...t,turnover_month:'2026-11',turnover_cents:100000000}).rows[0].base_cents,1000000);
  check(make({...t,type:'fixed',minimum_cents:1300000}).rows[0].total_cents,1586000);
+ const percent=make({...t,type:'percent_only',minimum_cents:0});check(percent.rows[0].basis,'percent_pending_turnover');check(percent.rows[0].total_cents,0);check(make({...t,type:'percent_only',minimum_cents:0,turnover_month:'2026-11',turnover_cents:100000000}).rows[0].total_cents,1220000);check(previewCorrections(percent,[{...percent.rows[0],reason:'Нулевой оборот'}]).changes.length,1);check(previewCorrections(percent,[{...percent.rows[0],reason:''}]).changes.length,0);
  check(make({...t,billing_start:'2026-11-05'}).excluded[0].reason,'partial_month_review');
  check(make({...t,billing_start:'2026-12-01'}).excluded[0].reason,'not_started');
  check(make({...t,suspended:true}).excluded[0].reason,'suspended');
