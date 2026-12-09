@@ -1,7 +1,7 @@
 name: Sales V4 core QA
 on:
   push:
-    branches: ['feature/sales-board-v4','feature/sales-v4-navigation','feature/sales-v4-cell-edit','feature/sales-v4-finance-card','feature/sales-v4-annual-plan','feature/sales-v4-cockpit-tabs','feature/sales-v4-percent-access','feature/sales-v4-wide-report']
+    branches: ['feature/sales-board-v4','feature/sales-v4-navigation','feature/sales-v4-cell-edit','feature/sales-v4-finance-card','feature/sales-v4-annual-plan','feature/sales-v4-cockpit-tabs','feature/sales-v4-percent-access','feature/sales-v4-wide-report','feature/sales-v4-debt-workspace']
   workflow_dispatch:
 jobs:
   core:
