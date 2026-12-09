@@ -91,3 +91,67 @@ html #salesV4Panel .sales-v5-quiet-link{border:0!important;background:transparen
 }
 
 @media screen{#salesV4Panel .sales-v5-trend{padding:9px 0 12px;color:var(--v5-muted)}#salesV4Panel .sales-v5-trend-title{font-size:11px;font-weight:600}#salesV4Panel .sales-v5-trend-bars{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin-top:8px}#salesV4Panel .sales-v5-trend-item{min-width:0;text-align:center}#salesV4Panel .sales-v5-trend-track{height:36px;background:var(--v5-raised);border-radius:4px;display:flex;align-items:end;overflow:hidden}#salesV4Panel .sales-v5-trend-track>div{background:var(--v5-good);width:100%;border-radius:3px 3px 0 0}#salesV4Panel .sales-v5-trend-item small{font-size:10px;color:var(--v5-muted)}#salesV4Panel .sales-v5-sort:focus-visible{outline:2px solid var(--v5-accent);outline-offset:3px}}
+
+/* 5.0.1: unify older coach components with the active theme; never shrink navigation underneath footer. */
+@media screen{
+html.os3 .v13-sidebar{box-sizing:border-box;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior:contain}
+html.os3 .v13-sidebar>.v13-brand,html.os3 .v13-sidebar>.sales-v5-sidebar-toggle,html.os3 .v13-sidebar>.v13-nav,html.os3 .v13-sidebar>.v13-side-context,html.os3 .v13-sidebar>.v13-side-tools{flex:0 0 auto!important;position:relative!important;inset:auto!important;min-width:0}
+html.os3 .v13-sidebar>.v13-nav{height:auto!important;max-height:none!important;overflow:visible!important}
+html.os3 .v13-sidebar .v13-nav>*{flex-shrink:0!important}
+html.os3 .v13-sidebar>.v13-side-context{margin-top:auto!important;background:var(--os-raised)!important;border-color:var(--os-border)!important}
+html.os3 .v13-sidebar .v13-side-context b{color:var(--os-text)!important}
+html.os3 .v13-sidebar .v13-side-context span{color:var(--os-muted)!important}
+html.os3 .v13-sidebar>.v13-side-tools{padding-bottom:8px}
+html.os3 #mainApp.v13-live .v13-screen :is(.coach-grid,.coach-bottom,.coach-team,.coach-kpis) > *{min-width:0;max-width:100%;overflow-wrap:anywhere}
+html.os3 #mainApp.v13-live .v13-screen :is(.coach-priority,.coach-person,.coach-box,.coach-diagnosis,.coach-kpi){background:var(--os-surface)!important;color:var(--os-text)!important;border:1px solid var(--os-border)!important;box-shadow:none!important}
+html.os3 #mainApp.v13-live .v13-screen :is(.coach-priority,.coach-person,.coach-box,.coach-diagnosis,.coach-kpi) :is(b,strong,h3){color:var(--os-text)!important}
+html.os3 #mainApp.v13-live .v13-screen :is(.coach-priority,.coach-person,.coach-box,.coach-diagnosis,.coach-kpi) :is(small,p){color:var(--os-muted)!important}
+html.os3 #mainApp.v13-live .v13-screen :is(.coach-priority,.coach-diagnosis,.coach-kpi).good{border-left:3px solid var(--os-positive)!important}
+html.os3 #mainApp.v13-live .v13-screen :is(.coach-priority,.coach-diagnosis,.coach-kpi).warn{border-left:3px solid var(--os-warning)!important}
+html.os3 #mainApp.v13-live .v13-screen :is(.coach-priority,.coach-diagnosis,.coach-kpi).bad{border-left:3px solid var(--os-danger)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-priority{padding:12px;grid-template-columns:30px minmax(0,1fr)}
+html.os3 #mainApp.v13-live .v13-screen .coach-priority .num{background:var(--v5-soft)!important;color:var(--os-primary)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-priority b{font-size:13px;font-weight:700;line-height:1.45}
+html.os3 #mainApp.v13-live .v13-screen .coach-priority small{font-size:12px;line-height:1.55}
+html.os3 #mainApp.v13-live .v13-screen .coach-person{padding:12px}
+html.os3 #mainApp.v13-live .v13-screen .coach-person:hover{border-color:var(--os-primary)!important;transform:none}
+html.os3 #mainApp.v13-live .v13-screen .coach-person h3{font-size:14px;line-height:1.4;margin-bottom:3px}
+html.os3 #mainApp.v13-live .v13-screen .coach-person small{font-size:11px}
+html.os3 #mainApp.v13-live .v13-screen .coach-person-head>div{min-width:0}
+html.os3 #mainApp.v13-live .v13-screen .coach-person-kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+html.os3 #mainApp.v13-live .v13-screen .coach-person-kpis div{background:var(--os-raised)!important;border-color:var(--os-border)!important;min-width:0}
+html.os3 #mainApp.v13-live .v13-screen .coach-person-kpis span{color:var(--os-muted)!important;font-size:11px;line-height:1.4}
+html.os3 #mainApp.v13-live .v13-screen .coach-person-kpis b{font-size:17px}
+html.os3 #mainApp.v13-live .v13-screen .coach-person-diagnosis{font-size:12px;line-height:1.5;color:var(--os-text)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-box h3{font-size:13px}
+html.os3 #mainApp.v13-live .v13-screen .coach-contract-line span,html.os3 #mainApp.v13-live .v13-screen .coach-reason{background:var(--os-raised)!important;color:var(--os-text)!important;border-color:var(--os-border)!important;font-size:11px;line-height:1.5;padding:6px 9px}
+html.os3 #mainApp.v13-live .v13-screen .coach-contract-line .warn,html.os3 #mainApp.v13-live .v13-screen .coach-reason{color:var(--os-warning)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-contract-line .bad{color:var(--os-danger)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-table-wrap{background:var(--os-surface)!important;border-color:var(--os-border)!important;max-width:100%;overflow:auto}
+html.os3 #mainApp.v13-live .v13-screen .coach-table td{background:var(--os-surface)!important;color:var(--os-text)!important;border-color:var(--os-border)!important;font-size:12px!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-table th{background:var(--os-raised)!important;color:var(--os-muted)!important;border-color:var(--os-border)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-table .delta.good{color:var(--os-positive)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-table .delta.warn{color:var(--os-warning)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-table .delta.bad{color:var(--os-danger)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-meter{background:var(--os-border)!important;min-width:65px}
+html.os3 #mainApp.v13-live .v13-screen .coach-meter i.good{background:var(--os-positive)}
+html.os3 #mainApp.v13-live .v13-screen .coach-meter i.warn{background:var(--os-warning)}
+html.os3 #mainApp.v13-live .v13-screen .coach-meter i.bad{background:var(--os-danger)}
+html.os3 #mainApp.v13-live .v13-screen :is(.coach-person,.coach-table) .pill.good{color:var(--os-positive)!important;background:var(--os-raised)!important;border-color:var(--os-positive)!important}
+html.os3 #mainApp.v13-live .v13-screen :is(.coach-person,.coach-table) .pill.warn{color:var(--os-warning)!important;background:var(--os-raised)!important;border-color:var(--os-warning)!important}
+html.os3 #mainApp.v13-live .v13-screen :is(.coach-person,.coach-table) .pill.bad{color:var(--os-danger)!important;background:var(--os-raised)!important;border-color:var(--os-danger)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-grid{grid-template-columns:minmax(0,1.35fr) minmax(0,.85fr)}
+@media(max-width:1250px){html.os3 #mainApp.v13-live .v13-screen .coach-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){html.os3 #mainApp.v13-live .v13-screen .coach-bottom{grid-template-columns:minmax(0,1fr)}}
+}
+
+@media screen{
+html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person,html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person .coach-person-head,html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person .coach-person-head>div{background:var(--os-surface)!important;color:var(--os-text)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person .coach-person-head h3{background:transparent!important;color:var(--os-text)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person .coach-person-head small{background:transparent!important;color:var(--os-muted)!important}
+}
+
+@media screen{
+html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person>.coach-person-diagnosis,html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person>.coach-person-kpis{background:var(--os-surface)!important;color:var(--os-text)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person .coach-person-kpis>div{background:var(--os-raised)!important;color:var(--os-text)!important}
+}
