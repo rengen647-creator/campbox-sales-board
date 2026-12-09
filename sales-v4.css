@@ -33,3 +33,17 @@ html.cb-apple-light #salesV4Panel .sales-v4-client-dialog{background:#fff;color:
 @media(max-width:600px){#salesV4Panel .sales-v4-client-dialog{padding:14px}#salesV4Panel .sales-v4-fin-kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}}
 
 #salesV4Panel .sales-v4-annual{padding:0 0 18px;margin:0 0 18px;border-bottom:1px solid var(--v4-border)} #salesV4Panel .sales-v4-annual .sales-v4-dialog-head{flex-wrap:wrap} #salesV4Panel .sales-v4-annual-progress{height:10px;background:#8192a22b;border-radius:20px;overflow:hidden;margin:12px 0} #salesV4Panel .sales-v4-annual-progress>div{height:100%;background:#249d68;border-radius:20px} #salesV4Panel .sales-v4-annual .sales-v4-scroll{max-height:560px} #salesV4Panel .sales-v4-annual form{margin:14px 0}
+
+#salesV4Panel .sales-v4-cockpit-actions{align-items:center;justify-content:space-between;border-bottom:1px solid var(--v4-border);padding-bottom:12px;gap:12px;margin:12px 0}
+#salesV4Panel .sales-v4-cockpit-tabs{display:flex;flex-wrap:wrap;gap:6px;min-width:0} #salesV4Panel .sales-v4-cockpit-tabs .btn{font-weight:600;white-space:nowrap;min-height:36px;border:1px solid transparent;background:transparent}
+#salesV4Panel .sales-v4-cockpit-tabs .btn[aria-pressed=true]{outline:0;background:#249d681b;color:inherit;border-color:#249d6860}
+#salesV4Panel .sales-v4-cockpit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#salesV4Panel .sales-v4-cockpit-block{border:1px solid var(--v4-border);border-radius:16px;padding:14px;min-width:0}
+#salesV4Panel .sales-v4-cockpit-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap} #salesV4Panel .sales-v4-cockpit-head h3{margin:0}
+#salesV4Panel .sales-v4-cockpit-block>p{font-size:12px;margin:5px 0 0}
+#salesV4Panel .sales-v4-cockpit-block .sales-v4-fin-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px 0}
+#salesV4Panel .sales-v4-cockpit-block .sales-v4-fin-kpi{padding:10px;gap:4px} #salesV4Panel .sales-v4-cockpit-block .sales-v4-fin-kpi strong{font-size:clamp(16px,1.8vw,22px)}
+#salesV4Panel #salesV4CockpitContent .sales-v4-scroll{max-height:min(480px,60vh)}
+#salesV4Panel .sales-v4-actions label[hidden]{display:none!important}
+@media(max-width:950px){#salesV4Panel .sales-v4-cockpit-grid{grid-template-columns:1fr}}
+@media(max-width:600px){#salesV4Panel .sales-v4-cockpit-tabs{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:5px} #salesV4Panel .sales-v4-cockpit-actions{align-items:flex-start} #salesV4Panel .sales-v4-cockpit-block{padding:10px}}
