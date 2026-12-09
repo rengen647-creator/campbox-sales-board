@@ -47,3 +47,5 @@ html.cb-apple-light #salesV4Panel .sales-v4-client-dialog{background:#fff;color:
 #salesV4Panel .sales-v4-actions label[hidden]{display:none!important}
 @media(max-width:950px){#salesV4Panel .sales-v4-cockpit-grid{grid-template-columns:1fr}}
 @media(max-width:600px){#salesV4Panel .sales-v4-cockpit-tabs{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:5px} #salesV4Panel .sales-v4-cockpit-actions{align-items:flex-start} #salesV4Panel .sales-v4-cockpit-block{padding:10px}}
+
+#salesV4Panel .sales-v4-fields label[hidden]{display:none!important}

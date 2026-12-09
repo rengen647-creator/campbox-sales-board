@@ -21,12 +21,12 @@ function salesV4Core(){
       if(t.billing_start>=end){reject('not_started');continue}
       if(t.billing_start>start){reject('partial_month_review');continue}
       if(t.suspended===true){reject('suspended');continue}
-      if(t.suspended!==false||!['fixed','percent_min'].includes(t.type)||!cents(t.minimum_cents)||!Number.isInteger(t.vat_bps)||t.vat_bps<0||t.vat_bps>10000){reject('incomplete_tariff');continue}
-      if(t.type==='percent_min'&&(!Number.isInteger(t.rate_bps)||t.rate_bps<0||t.rate_bps>10000)){reject('incomplete_tariff');continue}
+      if(t.suspended!==false||!['fixed','percent_min','percent_only'].includes(t.type)||!cents(t.minimum_cents)||!Number.isInteger(t.vat_bps)||t.vat_bps<0||t.vat_bps>10000){reject('incomplete_tariff');continue}
+      if(t.type!=='fixed'&&(!Number.isInteger(t.rate_bps)||t.rate_bps<0||t.rate_bps>10000||t.type==='percent_only'&&t.minimum_cents!==0)){reject('incomplete_tariff');continue}
       const turnover=t.turnover_month===month&&cents(t.turnover_cents)?t.turnover_cents:null;
-      const base=t.type==='fixed'||turnover===null?t.minimum_cents:Math.max(t.minimum_cents,rateAmount(turnover,t.rate_bps));
+      const base=t.type==='percent_only'?(turnover===null?0:rateAmount(turnover,t.rate_bps)):t.type==='fixed'||turnover===null?t.minimum_cents:Math.max(t.minimum_cents,rateAmount(turnover,t.rate_bps));
       const vat=rateAmount(base,t.vat_bps);
-      rows.push({contract_id:c.id,client_id:c.client_id,month,version,base_cents:base,vat_bps:t.vat_bps,vat_cents:vat,total_cents:money(base+vat),basis:t.type==='fixed'?'fixed':turnover===null?'minimum_pending_turnover':base===t.minimum_cents?'minimum':'turnover'});
+      rows.push({contract_id:c.id,client_id:c.client_id,month,version,base_cents:base,vat_bps:t.vat_bps,vat_cents:vat,total_cents:money(base+vat),basis:t.type==='fixed'?'fixed':t.type==='percent_only'?(turnover===null?'percent_pending_turnover':'turnover'):turnover===null?'minimum_pending_turnover':base===t.minimum_cents?'minimum':'turnover'});
     }
     return {month,version,rows,excluded};
   }
@@ -38,7 +38,7 @@ function salesV4Core(){
       if(seen.has(r.contract_id)){errors.push('duplicate:'+r.contract_id);continue}seen.add(r.contract_id);
       if(!o||r.client_id!==o.client_id||r.month!==register.month||r.version!==register.version){errors.push('identity_or_version:'+r.contract_id);continue}
       if(!cents(r.base_cents)){errors.push('invalid_amount:'+r.contract_id);continue}
-      if(r.base_cents===o.base_cents)continue;
+      if(r.base_cents===o.base_cents&&(o.basis!=='percent_pending_turnover'||!String(r.reason||'').trim()))continue;
       if(typeof r.reason!=='string'||!r.reason.trim()){errors.push('missing_reason:'+r.contract_id);continue}
       const vat=rateAmount(r.base_cents,o.vat_bps);
       changes.push({contract_id:r.contract_id,client_id:o.client_id,old_base_cents:o.base_cents,new_base_cents:r.base_cents,vat_cents:vat,total_cents:money(r.base_cents+vat),reason:r.reason.trim()});
@@ -177,7 +177,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       for(const [id,title] of list){
         const b=button(title,()=>{view=id;render();if(route==='v4-overview')actions.querySelector('[aria-pressed=true]')?.focus({preventScroll:true})});b.setAttribute('aria-pressed',String(view===id));nav.append(b);
       }
-      const reload=button('Обновить',run(refresh));reload.classList.add('sales-v4-cockpit-refresh');actions.append(reload);
+      const reload=button('Обновить',run(refresh));reload.classList.add('sales-v4-cockpit-refresh');actions.append(reload);if(route==='v4-overview'){const access=button('Управление доступами',()=>{if(authorized()&&typeof openAccess==='function')openAccess()});actions.append(access)}
     }
     function render(){if(!active())return;tabs();content.replaceChildren();if(!data){content.append(el('p','Нажмите «Обновить» для загрузки данных.'));return}if(view==='overview')renderOverview();else if(view==='annual')renderAnnualPlan();else if(view==='money')renderFinanceDashboard(true,'summary');else if(view==='clientmoney')renderFinanceDashboard(true,'clients');else if(view==='coverage')renderCoverage();else if(view==='register')renderRegister();else if(view==='terms')renderTerms();else if(view==='debt')renderDebt();else if(view==='clients')renderClients();else if(view==='audit')renderAudit();else renderProducts();}
     function table(headers,rows){const wrap=el('div',undefined,'sales-v4-scroll');const t=el('table');const head=el('thead'),hr=el('tr');for(const h of headers)hr.append(el('th',h));head.append(hr);t.append(head);const body=el('tbody');for(const row of rows){const tr=el('tr');for(const x of row){const td=el('td');if(x instanceof Node)td.append(x);else td.textContent=x??'';tr.append(td)}body.append(tr)}t.append(body);wrap.append(t);return wrap;}
@@ -309,13 +309,14 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       if(!register){content.append(el('p','Реестр формируется за завершённый месяц. Неясные условия и паузы попадают в исключения.'));return}
       content.append(el('h3',`${register.rows.length} договоров · ${rub(register.rows.reduce((s,r)=>s+r.total_cents,0))} с НДС`));
       const names=Object.fromEntries(data.clients.map(c=>[c.id,c.client_name]));
+      const pending=register.rows.filter(r=>r.basis==='percent_pending_turnover').length;if(pending)content.append(el('p','Только процент: '+pending+' строк требуют фактической суммы комиссии. В Excel внесите сумму без НДС и причину; при нулевом обороте оставьте 0 и укажите причину. До сверки утверждение заблокировано.','sales-v4-fin-notice'));
       const controls=el('div',undefined,'sales-v4-actions');
       controls.append(button('Скачать Excel',()=>{try{if(!active())return;XLSX.writeFile(makeExcel(core,XLSX).workbook(register,names),`CampBox_Начисления_${register.month}.xlsx`)}catch(e){showError(e)}}));
       const file=input('file');file.accept='.xlsx';field(controls,'Загрузить корректировки (проверка)',file);
       file.disabled=!!closed;const preview=el('div');file.onchange=run(async()=>{const f=file.files?.[0];if(!f)return;const snap=register;if(f.size>10*1024*1024)throw Error('Файл больше 10 МБ');const result=makeExcel(core,XLSX).read(snap,await f.arrayBuffer());if(!active()||register!==snap||!preview.isConnected)return;preview.replaceChildren();if(!result.ok){preview.append(el('p','Импорт отклонён: '+result.errors.join(', ')));return}
         preview.append(el('h3','Проверка пройдена: '+result.changes.length+' корректировок'),table(['Лагерь','Было без НДС','Стало без НДС','Итого с НДС','Причина'],result.changes.map(r=>[name(r.client_id),rub(r.old_base_cents),rub(r.new_base_cents),rub(r.total_cents),r.reason])),el('p','Предпросмотр. Корректировки можно сохранить новой версией черновика без изменения финансового реестра.'));if(result.changes.length&&!closed)preview.append(button('Сохранить новую версию черновика',run(async()=>{if(register!==snap)throw Error('Реестр изменился; выгрузите заново');const saved=await request(sb.rpc('sales_v4_apply_corrections',{p_month:snap.month+'-01',p_version:snap.version,p_changes:result.changes}));if(active()&&register===snap){register=saved;render()}})));});
-      if(closed){content.append(el('p','Месяц закрыт · начисления защищены от изменения.'));}else{const approval=el('div',undefined,'sales-v4-actions');const due=field(approval,'Срок оплаты',input('date'));const ack=field(approval,'Проверены исключения, обороты, НДС и суммы',input('checkbox'));approval.append(button('Утвердить и закрыть месяц',run(async()=>{if(!due.value||!ack.checked)throw Error('Укажите срок оплаты и подтвердите сверку');const snap=register;if(!window.confirm('Записать начисления с НДС и закрыть месяц?'))return;const lock=await request(sb.rpc('sales_v4_approve_register',{p_month:snap.month+'-01',p_version:snap.version,p_due_date:due.value,p_ack:true}));if(active()&&register===snap){closed=lock;render();old?.();}})));content.append(approval)}
-      content.append(controls,preview,table(['Лагерь','Основание','Без НДС','НДС','Итого'],register.rows.map(r=>[name(r.client_id),r.basis==='fixed'?'Фикс.':r.basis==='corrected'?'Скорректировано':'Минимум / сверка',rub(r.base_cents),rub(r.vat_cents),rub(r.total_cents)])),el('h3','Исключения: '+register.excluded.length),table(['Лагерь','Причина'],register.excluded.map(r=>[name(r.client_id),reasons[r.reason]||r.reason])));
+      if(closed){content.append(el('p','Месяц закрыт · начисления защищены от изменения.'));}else{const approval=el('div',undefined,'sales-v4-actions');const due=field(approval,'Срок оплаты',input('date'));const ack=field(approval,'Проверены исключения, обороты, НДС и суммы',input('checkbox'));approval.append(button('Утвердить и закрыть месяц',run(async()=>{if(pending)throw Error('Сначала подтвердите фактическую комиссию для всех процентных тарифов');if(!due.value||!ack.checked)throw Error('Укажите срок оплаты и подтвердите сверку');const snap=register;if(!window.confirm('Записать начисления с НДС и закрыть месяц?'))return;const lock=await request(sb.rpc('sales_v4_approve_register',{p_month:snap.month+'-01',p_version:snap.version,p_due_date:due.value,p_ack:true}));if(active()&&register===snap){closed=lock;render();old?.();}})));content.append(approval)}
+      content.append(controls,preview,table(['Лагерь','Основание','Без НДС','НДС','Итого'],register.rows.map(r=>[name(r.client_id),r.basis==='fixed'?'Фикс.':r.basis==='corrected'?'Скорректировано':r.basis==='percent_pending_turnover'?'Процент · требуется сверка':'Минимум / сверка',rub(r.base_cents),rub(r.vat_cents),rub(r.total_cents)])),el('h3','Исключения: '+register.excluded.length),table(['Лагерь','Причина'],register.excluded.map(r=>[name(r.client_id),reasons[r.reason]||r.reason])));
     }
     function renderTerms(){
       const list=data.contracts.filter(c=>c.status==='active').sort((a,b)=>name(a.client_id).localeCompare(name(b.client_id),'ru'));
@@ -326,14 +327,15 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       const term=data.terms.filter(t=>t.contract_id===contractId).sort((a,b)=>b.effective_month.localeCompare(a.effective_month))[0];
       const eff=field(box,'Действует с месяца',input('month',term?.effective_month?.slice(0,7)||new Date().toISOString().slice(0,7)));
       const start=field(box,'Дата начала начислений',input('date',term?.billing_start||''));
-      const type=field(box,'Тариф',select([['percent_min','Процент + минимум'],['fixed','Фиксированный']],term?.type||'percent_min'));
+      const type=field(box,'Тариф',select([['percent_min','Процент + минимум'],['percent_only','Только процент (без минимума)'],['fixed','Фиксированный']],term?.type||'percent_min'));
       const minimum=field(box,'Минимум / фикс., ₽',input('number',term?term.minimum_cents/100:''));minimum.min='0';minimum.step='0.01';
       const rate=field(box,'Комиссия, %',input('number',term?term.rate_bps/100:''));rate.min='0';rate.max='100';rate.step='0.01';
       const vat=field(box,'НДС сверху, %',input('number',term?term.vat_bps/100:''));vat.min='0';vat.max='100';vat.step='0.01';
+      const syncTariff=()=>{minimum.disabled=type.value==='percent_only';minimum.closest('label').hidden=type.value==='percent_only';rate.disabled=type.value==='fixed';rate.closest('label').hidden=type.value==='fixed';};type.onchange=syncTariff;syncTariff();
       const suspend=field(box,'Приостановить',input('checkbox'));suspend.checked=term?.suspended===true;
       const note=field(box,'Комментарий',input('text',term?.note||''));
-      content.append(box,button('Сохранить условия',run(async()=>{const id=contractId;if(!eff.value||!start.value||minimum.value===''||vat.value===''||(type.value==='percent_min'&&rate.value===''))throw Error('Заполните дату, тариф и НДС');const toInt=x=>{const v=Number(x.value)*100;if(!Number.isFinite(v)||v<0||Math.abs(v-Math.round(v))>1e-6)throw Error('Некорректное число');return Math.round(v)};
-        await request(sb.from('sales_v4_billing_terms').upsert({contract_id:id,effective_month:eff.value+'-01',billing_start:start.value,type:type.value,minimum_cents:toInt(minimum),rate_bps:type.value==='fixed'?0:toInt(rate),vat_bps:toInt(vat),suspended:suspend.checked,note:note.value,updated_at:new Date().toISOString()},{onConflict:'contract_id,effective_month'}));await refresh()})));
+      content.append(box,button('Сохранить условия',run(async()=>{const id=contractId;if(!eff.value||!start.value||(type.value!=='percent_only'&&minimum.value==='')||vat.value===''||(type.value!=='fixed'&&rate.value===''))throw Error('Заполните дату, тариф и НДС');const toInt=x=>{const v=Number(x.value)*100;if(!Number.isFinite(v)||v<0||Math.abs(v-Math.round(v))>1e-6)throw Error('Некорректное число');return Math.round(v)};
+        await request(sb.from('sales_v4_billing_terms').upsert({contract_id:id,effective_month:eff.value+'-01',billing_start:start.value,type:type.value,minimum_cents:type.value==='percent_only'?0:toInt(minimum),rate_bps:type.value==='fixed'?0:toInt(rate),vat_bps:toInt(vat),suspended:suspend.checked,note:note.value,updated_at:new Date().toISOString()},{onConflict:'contract_id,effective_month'}));await refresh()})));
       const missing=list.filter(c=>!data.terms.some(t=>t.contract_id===c.id));
       content.append(el('h3','Без условий начисления: '+missing.length),table(['Лагерь','Договор'],missing.map(c=>[button(name(c.client_id),()=>{contractId=c.id;render()}),c.contract_number||'—'])));
     }

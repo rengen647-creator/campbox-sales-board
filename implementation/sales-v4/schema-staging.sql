@@ -5,7 +5,8 @@ create table public.sales_v4_billing_terms (
  contract_id uuid not null references public.salary_contracts(id) on delete restrict,
  effective_month date not null check(extract(day from effective_month)=1),
  billing_start date not null,
- type text not null check(type in ('fixed','percent_min')),
+ type text not null check(type in ('fixed','percent_min','percent_only')),
+ constraint sales_v4_percent_only_no_minimum check(type<>'percent_only' or minimum_cents=0),
  minimum_cents bigint not null check(minimum_cents between 0 and 99999999999999),
  rate_bps integer not null check(rate_bps between 0 and 10000),
  vat_bps integer not null check(vat_bps between 0 and 10000),
@@ -116,7 +117,7 @@ begin
  select *,round(minimum_cents::numeric*vat_bps/10000)::bigint as vat_cents from candidates
  )
  select jsonb_build_object('month',m,'version',v::text,
- 'rows',coalesce(jsonb_agg(jsonb_build_object('contract_id',contract_id,'client_id',client_id,'month',m,'version',v::text,'base_cents',minimum_cents,'vat_bps',vat_bps,'vat_cents',vat_cents,'total_cents',minimum_cents+vat_cents,'basis',case when type='fixed' then 'fixed' else 'minimum_pending_turnover' end) order by contract_id) filter(where reason is null),'[]'::jsonb),
+ 'rows',coalesce(jsonb_agg(jsonb_build_object('contract_id',contract_id,'client_id',client_id,'month',m,'version',v::text,'base_cents',minimum_cents,'vat_bps',vat_bps,'vat_cents',vat_cents,'total_cents',minimum_cents+vat_cents,'basis',case when type='fixed' then 'fixed' when type='percent_only' then 'percent_pending_turnover' else 'minimum_pending_turnover' end) order by contract_id) filter(where reason is null),'[]'::jsonb),
  'excluded',coalesce(jsonb_agg(jsonb_build_object('contract_id',contract_id,'client_id',client_id,'reason',reason) order by contract_id) filter(where reason is not null),'[]'::jsonb)) into result from calc;
  if previous is null then
   insert into public.sales_v4_registers(month,version,payload,created_by) values(p_month,v,result,auth.uid());
@@ -163,11 +164,12 @@ begin
  if exists(select 1 from jsonb_array_elements(p_changes) x
  where (x->>'new_base_cents')::numeric not between 0 and 99999999999999
  or trunc((x->>'new_base_cents')::numeric)<>(x->>'new_base_cents')::numeric
- or (x->>'new_base_cents')::numeric=(x->>'old_base_cents')::numeric) then raise exception 'Invalid amount'; end if;
+ ) then raise exception 'Invalid amount'; end if;
  if (select count(distinct x->>'contract_id') from jsonb_array_elements(p_changes) x)<>change_count then raise exception 'Duplicate correction'; end if;
  select count(*) into found_count from jsonb_array_elements(p_changes) x
  join jsonb_array_elements(old_doc->'rows') r on r->>'contract_id'=x->>'contract_id'
  where r->>'client_id'=x->>'client_id' and (r->>'base_cents')::numeric=(x->>'old_base_cents')::numeric
+ and ((x->>'new_base_cents')::numeric<>(x->>'old_base_cents')::numeric or r->>'basis'='percent_pending_turnover')
  and (x->>'new_base_cents')::numeric+round((x->>'new_base_cents')::numeric*(r->>'vat_bps')::numeric/10000)<=99999999999999;
  if found_count<>change_count then raise exception 'Unknown row, stale amount or invalid total'; end if;
  select jsonb_set(jsonb_set(old_doc,'{version}',to_jsonb(new_version::text)),'{rows}',coalesce(jsonb_agg(
@@ -236,6 +238,7 @@ begin
  if doc->>'version' is distinct from p_version::text then raise exception 'Stale register'; end if;
  n:=jsonb_array_length(doc->'rows');
  if n=0 then raise exception 'Empty register'; end if;
+ if exists(select 1 from jsonb_array_elements(doc->'rows') r where r->>'basis'='percent_pending_turnover') then raise exception 'Percent-only rows require turnover reconciliation before approval'; end if;
  -- All unresolved exclusions need a separately recorded manual charge before approval.
  if exists(select 1 from jsonb_array_elements(doc->'excluded') x
  where x->>'reason' in ('missing_signed_date','missing_billing_start','partial_month_review','pause_review','multiple_active_contracts_review','inactive_or_historical_review')
