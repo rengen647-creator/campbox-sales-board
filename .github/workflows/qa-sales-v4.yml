@@ -1,7 +1,7 @@
 name: Sales V4 core QA
 on:
   push:
-    branches: ['feature/sales-board-v4','feature/sales-v4-navigation','feature/sales-v4-cell-edit','feature/sales-v4-finance-card','feature/sales-v4-annual-plan','feature/sales-v4-cockpit-tabs','feature/sales-v4-percent-access','feature/sales-v4-wide-report','feature/sales-v4-debt-workspace','feature/sales-v5-design']
+    branches: ['feature/sales-board-v4','feature/sales-v4-navigation','feature/sales-v4-cell-edit','feature/sales-v4-finance-card','feature/sales-v4-annual-plan','feature/sales-v4-cockpit-tabs','feature/sales-v4-percent-access','feature/sales-v4-wide-report','feature/sales-v4-debt-workspace','feature/sales-v5-design','fix/sales-v5-contrast']
   workflow_dispatch:
 jobs:
   core:
@@ -51,6 +51,7 @@ jobs:
       - run: npx --prefix tests/integration playwright install --with-deps chromium
       - run: curl --fail --location --retry 2 https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js -o qa/sheetjs-0.20.3.js
       - run: node implementation/sales-v4/qa-browser.cjs
+      - run: node implementation/sales-v4/qa-contrast.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -60,3 +61,4 @@ jobs:
             qa/v4-mobile.png
             qa/v5-light.png
             qa/v5-dark.png
+            qa/v501-*.png
