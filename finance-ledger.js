@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 var state={clients:[],contracts:[],charges:[],payments:[],recentByTab:{},busy:false,month:'',tab:'summary',paymentTab:'all'};
-var productNames={campbox:'Комиссия CampBox',order_management:'МУЗ',comfort_booking:'КБ',site:'Сайт',maps:'Карты',site_support:'Поддержка сайта'};
+var productNames={campbox:'Комиссия CampBox',order_management:'МУЗ',comfort_booking:'КБ',site:'Сайт',maps:'Карты',site_support:'Поддержка сайта',acquiring:'Эквайринг'};
 var paymentTabs=[{id:'all',label:'Все'},{id:'campbox',label:'Комиссия CampBox'},{id:'order_management',label:'МУЗ'},{id:'comfort_booking',label:'КБ'},{id:'site',label:'Сайт'},{id:'site_support',label:'Поддержка сайта'},{id:'maps',label:'Карты'}];
 function paymentGroup(p){return typeof p==='string'?p:p?.product_type}
 function paymentMatches(p,tab){return tab==='all'||paymentGroup(p)===tab}
@@ -252,7 +252,7 @@ function picker(existing){
 }
 async function editCharge(item,preferredContract){
  if(!state.contracts.length){alert('Сначала добавь клиента и договор в разделе «Зарплата».');return;}
- var form=document.createElement('div');form.className='modal-backdrop';form.innerHTML='<div class="modal" style="max-width:560px"><h3>'+(item?'Изменить начисление':'Новое начисление')+'</h3><label>Договор</label><select id="fcContract" '+(item?'disabled':'')+'>'+picker(item||{contract_id:preferredContract})+'</select><label>За что начисление</label><select id="fcProduct">'+productOptions()+'</select><label>Сумма начисления, ₽</label><input type="number" id="fcAmount" min="0" step=".01" value="'+esc(item?.amount||0)+'"><label>Оплатить до</label><input type="date" id="fcDue" value="'+esc(item?.due_date||'')+'"><label>Примечание</label><input id="fcNote" value="'+esc(item?.note||'')+'"><div class="modal-actions"><button class="btn" id="fcClose">Отмена</button><button class="btn primary" id="fcSave">Сохранить</button></div><div id="fcError" role="alert"></div></div>';document.body.appendChild(form);
+ var form=document.createElement('div');form.className='modal-backdrop';form.innerHTML='<div class="modal" style="max-width:560px"><h3>'+(item?'Изменить начисление':'Новое начисление')+'</h3><label>Договор</label><select id="fcContract" '+(item?'disabled':'')+'>'+picker(item||{contract_id:preferredContract})+'</select><label>За что начисление</label><select id="fcProduct">'+productOptions()+'<option value="maps">Карты</option><option value="site_support">Поддержка сайта</option><option value="acquiring">Эквайринг</option></select><label>Сумма начисления, ₽</label><input type="number" id="fcAmount" min="0" step=".01" value="'+esc(item?.amount||0)+'"><label>Оплатить до</label><input type="date" id="fcDue" value="'+esc(item?.due_date||'')+'"><label>Примечание</label><input id="fcNote" value="'+esc(item?.note||'')+'"><div class="modal-actions"><button class="btn" id="fcClose">Отмена</button><button class="btn primary" id="fcSave">Сохранить</button></div><div id="fcError" role="alert"></div></div>';document.body.appendChild(form);
  form.querySelector('#fcProduct').value=item?.product_type||'campbox';
  form.querySelector('#fcClose').onclick=()=>form.remove();
  form.querySelector('#fcSave').onclick=async()=>{
