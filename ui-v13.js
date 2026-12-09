@@ -431,7 +431,7 @@
           if(save.error)throw save.error;
           if(!save.data||!save.data.length)throw Error('Карточка была изменена другим пользователем. Повтори после обновления.');
           status.textContent='Номер сохранён';card.remove();
-        }catch(err){status.textContent=err.message||'Ошибка сохранения';btn.disabled=false}
+        }catch(err){status.textContent=/salary_contracts_client_number_unique|salary_contracts_contract_number_unique/.test(err.message||'')?'У этого лагеря уже есть договор с таким номером.':err.message||'Ошибка сохранения';btn.disabled=false}
       })});
     }catch(err){root.textContent='Не удалось получить список: '+(err.message||err)}
     finally{V.missingBusy=false}

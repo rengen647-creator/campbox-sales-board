@@ -706,7 +706,7 @@ async function saveContracts(){
   }
   if(clean.some(c=>c.status==='signed'&&!String(c.contract_number||'').trim())){alert('Укажи номер подписанного договора.');return;}
   // One signed document may cover several camps. Reject duplicate camp/document pairs, not document numbers.
-  const pairs=clean.filter(c=>c.status==='signed').map(c=>c.contract_number.trim().toUpperCase().replace(/\s+/g,'')+'|'+c.client.trim().toLocaleLowerCase('ru-RU').replace(/\s+/g,' '));
+  const pairs=clean.filter(c=>c.status==='signed').map(c=>c.contract_number.trim().toUpperCase().replace(/\s+/g,'')+'|'+c.client.trim().toLocaleLowerCase('ru-RU').replace(/[^\p{L}\p{N}]/gu,''));
   if(new Set(pairs).size!==pairs.length){alert('Этот лагерь с данным номером договора уже добавлен.');return;}
   const previousComment=r.comment,prev=parseReflection(r.comment);
   const newlySignedInOtherMonth=clean.filter(c=>c.status==='signed'&&
@@ -831,7 +831,7 @@ async function saveCurrent(manual=false){
     }
     const results=await Promise.all(tasks);const bad=results.find(r=>r.error);if(bad?.error)throw bad.error;
     setStatus(manual?'Сохранено вручную':'Автосохранение','good');await loadMonthOnly();return true;
-  }catch(e){console.error(e);setStatus('Ошибка сохранения','bad');if(manual)alert('Не удалось сохранить: '+e.message);return false}
+  }catch(e){console.error(e);setStatus('Ошибка сохранения','bad');if(manual)alert('Не удалось сохранить: '+(/salary_contracts_client_number_unique|salary_contracts_contract_number_unique/.test(e.message||'')?'У этого лагеря уже есть договор с таким номером. Для другого лагеря тот же номер разрешён.':e.message));return false}
 }
 function normalizeSales(r){const o={report_date:selectedDate,user_id:r.user_id,comment:r.comment||''};metricKeys.forEach(k=>{o[k+'_plan']=num(r[k+'_plan']);o[k+'_fact']=num(r[k+'_fact'])});return o}
 async function loadMonthOnly(){
@@ -966,8 +966,8 @@ initPWA();
 
   <script src="./team-daily-cards.js?v=20261105a"></script>
   <script src="./os3-report.js?v=20261103signedfact"></script>
-  <script src="./ui-v13.js?v=20261208nav2"></script>
-  <script src="./salary-v1.js?v=20261118sitebonus"></script>
+  <script src="./ui-v13.js?v=20261209shared"></script>
+  <script src="./salary-v1.js?v=20261209shared"></script>
   <script src="./finance-ledger.js?v=20261027qa2"></script>
   <script src="./sales-visual-charts.js?v=20261027qa2"></script>
   <script src="./sales-report-v2.js?v=20261103signedfact"></script>
