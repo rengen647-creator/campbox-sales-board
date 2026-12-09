@@ -31,3 +31,5 @@ html.cb-apple-light #salesV4Panel .sales-v4-fin-kpi{background:#f8fafc}
 html.cb-apple-light #salesV4Panel .sales-v4-client-dialog{background:#fff;color:#172033}
 #salesV4Panel .sales-v4-client-dialog::backdrop{background:#101a2b80;backdrop-filter:blur(3px)}
 @media(max-width:600px){#salesV4Panel .sales-v4-client-dialog{padding:14px}#salesV4Panel .sales-v4-fin-kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}}
+
+#salesV4Panel .sales-v4-annual{padding:0 0 18px;margin:0 0 18px;border-bottom:1px solid var(--v4-border)} #salesV4Panel .sales-v4-annual .sales-v4-dialog-head{flex-wrap:wrap} #salesV4Panel .sales-v4-annual-progress{height:10px;background:#8192a22b;border-radius:20px;overflow:hidden;margin:12px 0} #salesV4Panel .sales-v4-annual-progress>div{height:100%;background:#249d68;border-radius:20px} #salesV4Panel .sales-v4-annual .sales-v4-scroll{max-height:560px} #salesV4Panel .sales-v4-annual form{margin:14px 0}

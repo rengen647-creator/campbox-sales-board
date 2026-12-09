@@ -159,7 +159,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     async function refresh(){
       financeData=null;
       const [clients,contracts,products,terms,crm,overrides]=await Promise.all([
-        all('salary_clients','id,client_name,active'),all('salary_contracts','id,client_id,contract_number,status,signed_date'),
+        all('salary_clients','id,client_name,active'),all('salary_contracts','id,client_id,contract_number,status,signed_date,credited_date'),
         all('salary_client_products','id,contract_id,client_id,product_type,active'),
         all('sales_v4_billing_terms','*','contract_id','effective_month'),all('sales_v4_client_crm','*','client_id'),
         all('sales_v4_product_status','*','client_id','product_type')
@@ -222,7 +222,51 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
         period.onchange=draw;search.oninput=mode.onchange=sort.onchange=()=>{if(s)drawRows(s)};draw();
       }catch(e){if(host.isConnected)host.replaceChildren(el('p','Не удалось загрузить финансовую картину: '+e.message),button('Повторить',()=>{financeData=null;host.remove();renderFinanceDashboard(summaryOnly)}))}})();
     }
+    function renderAnnualPlan(){
+      const host=el('section',undefined,'sales-v4-annual');content.append(host);
+      host.append(el('h3','Годовой план и ежемесячные цели'),el('p','Загрузка плана…'));
+      const current=todayMsk(),cy=Number(current.slice(0,4));let year=cy,plans=[],operational=[],loading=false;
+      const months=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+      const fmt=n=>n==null?'Не задан':String(n);
+      const pct=(f,p)=>p>0?Math.round(f/p*100)+'%':'—';
+      const stored=(y,m)=>plans.find(p=>p.year===y&&p.month_no===m);
+      const reference=(y,m)=>operational.find(p=>p.month===y+'-'+String(m).padStart(2,'0')+'-01')?.target_plan;
+      function goal(y,m){return stored(y,m)?.value??reference(y,m)??null}
+      function facts(y){const counts=Array(12).fill(0);for(const c of data.contracts){const date=c.credited_date||c.signed_date||'';if(c.status==='terminated'||date.slice(0,4)!==String(y)||date>current)continue;const m=Number(date.slice(5,7));if(m>=1&&m<=12)counts[m-1]++;}return counts}
+      function draw(){
+        if(!active()||!host.isConnected)return;
+        host.replaceChildren();
+        const head=el('div',undefined,'sales-v4-dialog-head');head.append(el('h3','Годовой план и ежемесячные цели'));
+        const picker=select(Array.from({length:6},(_,i)=>[String(cy+2-i),String(cy+2-i)]),String(year));picker.setAttribute('aria-label','Год плана');picker.onchange=()=>{year=Number(picker.value);draw()};head.append(picker);host.append(head);
+        const actual=facts(year),total=actual.reduce((s,n)=>s+n,0),annual=stored(year,0)?.value??null,goals=months.map((_,i)=>goal(year,i+1)),goalSum=goals.reduce((s,n)=>s+(n??0),0);
+        const configured=goals.filter(n=>n!==null).length,remaining=annual===null?null:Math.max(0,annual-total);
+        const currentMonth=Number(current.slice(5,7));const elapsed=year<cy?12:year>cy?0:currentMonth-1;
+        const passedFact=actual.slice(0,elapsed).reduce((s,n)=>s+n,0),passedGoals=goals.slice(0,elapsed),passedComplete=passedGoals.every(n=>n!==null);
+        const leftMonths=year<cy?0:year>cy?12:13-currentMonth;
+        host.append(metricGrid([['План на год',fmt(annual),'Фиксированный ориентир'],['Факт за год',String(total),'Зачтённые договорные записи','positive'],['Выполнение плана',pct(total,annual),'Факт / годовой план'],['Осталось до плана',fmt(remaining),leftMonths&&remaining!==null?'Нужно в среднем '+Math.ceil(remaining/leftMonths)+' в месяц':''],['Сумма целей',String(goalSum),configured+' из 12 месяцев'],['Факт закрытых месяцев',String(passedFact),passedComplete&&elapsed?'Цели: '+passedGoals.reduce((s,n)=>s+n,0):'Не все цели заданы']]));
+        if(annual!==null&&annual>0){const bar=el('div',undefined,'sales-v4-annual-progress');bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuenow',String(Math.min(100,Math.round(total/annual*100))));bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-label','Выполнение годового плана');const fill=el('div');fill.style.width=Math.min(100,total/annual*100)+'%';bar.append(fill);host.append(bar)}
+        const form=el('form',undefined,'sales-v4-actions');const plan=field(form,'Годовой план, лагерей',input('number',annual??''));plan.min='1';plan.max='100000';plan.step='1';plan.required=true;
+        const save=el('button',annual===null?'Зафиксировать план':'Сохранить годовой план','btn primary');save.type='submit';form.append(save);host.append(form);
+        form.onsubmit=async e=>{e.preventDefault();const n=Number(plan.value),y=year;if(!Number.isInteger(n)||n<1||n>100000)return;if(annual!==null&&n!==annual&&!window.confirm('Изменить зафиксированный годовой план с '+annual+' на '+n+'?'))return;await persist(y,0,n,save)};
+        let cum=0;const rows=months.map((m,i)=>{const no=i+1,v=goals[i],f=actual[i];cum+=f;const edit=button(stored(year,no)?String(v):v===null?'Задать цель':String(v)+' · ориентир',()=>editGoal(year,no,v));edit.classList.add('sales-v4-card-link');edit.setAttribute('aria-label','Цель '+m);return [m,edit,String(f),pct(f,v),v===null?'—':String(f-v>0?'+'+(f-v):f-v),String(cum)]});
+        host.append(el('h3','Помесячный план-факт'),table(['Месяц','Цель','Факт','Выполнение','Отклонение от цели','Факт накопительно'],rows),el('p','Цели в этой таблице независимы от фиксированного годового плана и зарплатного расчёта. «Ориентир» — текущая цель из старого месячного плана; нажми, чтобы задать отдельную управленческую цель. Факт соответствует действующей доске: по дате зачёта, при её отсутствии — по дате подписания, без расторгнутых договоров. Исторический факт ограничен полнотой реестра.','sales-v4-fin-notice'));
+      }
+      async function persist(y,m,n,btn,error){
+        if(!active()||loading)return;loading=true;btn.disabled=true;
+        try{const row={year:y,month_no:m,value:n,updated_by:currentUser.id,updated_at:new Date().toISOString()};await request(sb.from('sales_v4_management_plans').upsert(row,{onConflict:'year,month_no'}));if(!active()||!host.isConnected)return;plans=plans.filter(p=>p.year!==y||p.month_no!==m);plans.push(row);draw();status.textContent='План сохранён'}
+        catch(e){if(error?.isConnected)error.textContent='Ошибка сохранения: '+e.message;else showError(e)}
+        finally{loading=false;btn.disabled=false}
+      }
+      function editGoal(y,m,v){
+        if(host.querySelector('dialog'))return;const dialog=el('dialog',undefined,'sales-v4-product-dialog');dialog.setAttribute('aria-labelledby','salesV4GoalTitle');
+        const title=el('h3',months[m-1]+' '+y);title.id='salesV4GoalTitle';
+        const form=el('form');const fields=el('div',undefined,'sales-v4-dialog-fields');const val=field(fields,'Цель месяца, лагерей',input('number',v??''));val.min='0';val.max='100000';val.step='1';val.required=true;
+        const err=el('p',undefined,'sales-v4-dialog-error');err.setAttribute('role','alert');const footer=el('div',undefined,'sales-v4-dialog-footer');const cancel=button('Отмена',()=>{if(!loading)dialog.close()});const save=el('button','Сохранить цель','btn primary');save.type='submit';footer.append(cancel,save);form.append(fields,err,footer);dialog.append(title,form);host.append(dialog);dialog.addEventListener('close',()=>dialog.remove());dialog.addEventListener('cancel',e=>{if(loading)e.preventDefault()});form.onsubmit=e=>{e.preventDefault();const n=Number(val.value);if(val.value!==''&&Number.isInteger(n)&&n>=0&&n<=100000)persist(y,m,n,save,err)};dialog.showModal();val.focus();
+      }
+      (async()=>{try{[plans,operational]=await Promise.all([all('sales_v4_management_plans','year,month_no,value,updated_at','year','month_no'),all('month_settings','month,target_plan','month')]);draw()}catch(e){if(host.isConnected)host.replaceChildren(el('h3','Годовой план и ежемесячные цели'),el('p','Не удалось загрузить план: '+e.message));}})();
+    }
     function renderOverview(){
+      renderAnnualPlan();
       renderFinanceDashboard(true);
       const activeContracts=data.contracts.filter(c=>c.status==='active'&&data.clients.some(x=>x.id===c.client_id&&x.active));
       const m=todayMsk().slice(0,7),effective=c=>data.terms.filter(t=>t.contract_id===c.id&&t.effective_month<=m+'-01').sort((a,b)=>b.effective_month.localeCompare(a.effective_month))[0];
