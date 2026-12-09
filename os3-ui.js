@@ -36,7 +36,14 @@ function mount(){
    });
    nav.append(label,button);
  }
- document.querySelector('.v13-brand small')?.replaceChildren(document.createTextNode('Sales OS 3.0'));
+ document.querySelector('.v13-brand small')?.replaceChildren(document.createTextNode('Sales OS 5.0'));
+ const sidebar=document.querySelector('.v13-sidebar');if(sidebar&&!sidebar.querySelector('#salesV5SidebarToggle')){
+  const toggle=E('button','btn sales-v5-sidebar-toggle','Свернуть меню');toggle.type='button';toggle.id='salesV5SidebarToggle';
+  function sync(compact){document.documentElement.classList.toggle('sales-v5-rail',compact);toggle.textContent=compact?'»':'‹  Свернуть меню';toggle.title=compact?'Развернуть меню':'Свернуть меню';toggle.setAttribute('aria-label',toggle.title);toggle.setAttribute('aria-expanded',String(!compact));}
+  sidebar.querySelector('.v13-brand')?.after(toggle);sync(false);
+  nav?.querySelectorAll('button').forEach(b=>{b.title=b.textContent.trim();if(!b.getAttribute('aria-label'))b.setAttribute('aria-label',b.title);});
+  toggle.onclick=()=>sync(!document.documentElement.classList.contains('sales-v5-rail'));
+ }
  document.querySelectorAll('.cb-eyebrow').forEach(n=>{n.textContent=n.textContent.replace(/^\d+\s*\/\s*/, '');});
  const a=$('v13-analytics');a.classList.add('show-legacy');
  const title=a.querySelector('.cb-page-h');if(title)title.textContent='Динамика и решения';
