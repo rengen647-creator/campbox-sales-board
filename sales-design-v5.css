@@ -150,3 +150,8 @@ html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person,html
 html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person .coach-person-head h3{background:transparent!important;color:var(--os-text)!important}
 html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person .coach-person-head small{background:transparent!important;color:var(--os-muted)!important}
 }
+
+@media screen{
+html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person>.coach-person-diagnosis,html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person>.coach-person-kpis{background:var(--os-surface)!important;color:var(--os-text)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person .coach-person-kpis>div{background:var(--os-raised)!important;color:var(--os-text)!important}
+}

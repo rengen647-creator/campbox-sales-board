@@ -13,7 +13,7 @@ for(const light of [true,false])for(const [width,height] of [[1440,900],[1280,72
  const values=checks.map(s=>{const el=q(s),fg=getComputedStyle(el).color;let parent=el,bg;while(parent){bg=getComputedStyle(parent).backgroundColor;if(bg!=='rgba(0, 0, 0, 0)'&&bg!=='transparent')break;parent=parent.parentElement}return [s,contrast(fg,bg),fg,bg]});
  const sidebar=q('.v13-sidebar'),nav=q('.v13-nav'),footer=q('.v13-side-context'),last=nav.lastElementChild,rect=e=>e.getBoundingClientRect();const visible=getComputedStyle(sidebar).display!=='none';const overlap=visible&&rect(last).bottom>rect(footer).top+1;sidebar.scrollTop=sidebar.scrollHeight;const reachable=!visible||rect(q('.v13-side-tools')).bottom<=rect(sidebar).bottom+1;
  return {values,overlap,reachable,visible,scrollWidth:document.documentElement.scrollWidth,width:document.documentElement.clientWidth};});
- for(const [selector,ratio,fg,bg] of result.values)assert.ok(ratio>=4.5,selector+' contrast '+ratio+' fg='+fg+' bg='+bg+' light='+light+' width='+width);
+ const failures=result.values.filter(v=>v[1]<4.5);assert.equal(failures.length,0,'contrast failures '+JSON.stringify(failures)+' light='+light+' width='+width);
  assert.equal(result.overlap,false,'sidebar footer overlaps navigation '+width);assert.equal(result.reachable,true,'footer not reachable '+width);
  if(width>820)assert.equal(result.visible,true,'desktop sidebar must remain visible');
  await page.screenshot({path:'qa/v501-'+(light?'light':'dark')+'-'+width+'.png',fullPage:true});await page.close();
