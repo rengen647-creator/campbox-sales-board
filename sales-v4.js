@@ -155,7 +155,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     const actions=el('div',undefined,'sales-v4-actions');const content=el('div');content.className='sales-v5-content';const top=el('div',undefined,'sales-v5-heading');top.append(heading,note);section.append(top,actions,status,content);host.prepend(section);
     let data=null,register=null,closed=null,selectedMonth=month(),view=routes[route],clientId='',contractId='';
     const cockpitTabs=[['overview','Сводка'],['annual','План-факт'],['money','Финансы'],['clientmoney','Клиенты и долги'],['debt','Должники'],['coverage','Продукты']];
-    let planningYear=null,invoiceMonth=selectedMonth;
+    let planningYear=null,planningMonth=null,invoiceMonth=selectedMonth;
     if(route==='v4-overview'){actions.classList.add('sales-v4-cockpit-actions');content.id='salesV4CockpitContent';}
     const showError=e=>{if(active())status.textContent='Ошибка: '+(e?.message||String(e))};
     const run=fn=>async()=>{if(!active())return;try{status.textContent='Загрузка…';await fn();if(active())status.textContent='Готово'}catch(e){showError(e)}};
@@ -233,7 +233,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     function renderAnnualPlan(){
       const host=el('section',undefined,'sales-v4-annual');content.append(host);
       host.append(el('h3','Годовой план и ежемесячные цели'),el('p','Загрузка плана…'));
-      const current=todayMsk(),cy=Number(current.slice(0,4));let year=planningYear??cy,plans=[],operational=[],loading=false;
+      const current=todayMsk(),cy=Number(current.slice(0,4));let year=planningYear??cy,monthNo=planningMonth??Number(current.slice(5,7)),plans=[],operational=[],loading=false;
       const months=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
       const fmt=n=>n==null?'Не задан':String(n);
       const pct=(f,p)=>p>0?Math.round(f/p*100)+'%':'—';
@@ -244,8 +244,8 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       function draw(){
         if(!active()||!host.isConnected)return;
         host.replaceChildren();
-        const head=el('div',undefined,'sales-v4-dialog-head');head.append(el('h3','Годовой план и ежемесячные цели'));
-        const picker=select(Array.from({length:6},(_,i)=>[String(cy+2-i),String(cy+2-i)]),String(year));picker.setAttribute('aria-label','Год плана');picker.onchange=()=>{year=Number(picker.value);planningYear=year;draw()};head.append(picker);host.append(head);
+        const head=el('div',undefined,'sales-v4-dialog-head sales-v5-plan-heading');head.append(el('h3','Годовой план и ежемесячные цели'));
+        const picker=select(Array.from({length:6},(_,i)=>[String(cy+2-i),String(cy+2-i)]),String(year));picker.setAttribute('aria-label','Год плана');picker.onchange=()=>{year=Number(picker.value);planningYear=year;draw()};picker.classList.add('sales-v5-period-picker');head.append(picker);host.append(head);
         const actual=facts(year),total=actual.reduce((s,n)=>s+n,0),annual=stored(year,0)?.value??null,goals=months.map((_,i)=>goal(year,i+1)),goalSum=goals.reduce((s,n)=>s+(n??0),0);
         const configured=goals.filter(n=>n!==null).length,remaining=annual===null?null:Math.max(0,annual-total);
         const currentMonth=Number(current.slice(5,7));const elapsed=year<cy?12:year>cy?0:currentMonth-1;
@@ -256,6 +256,9 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
         const form=el('form',undefined,'sales-v4-actions');const plan=field(form,'Годовой план, лагерей',input('number',annual??''));plan.min='1';plan.max='100000';plan.step='1';plan.required=true;
         const save=el('button',annual===null?'Зафиксировать план':'Сохранить годовой план','btn primary');save.type='submit';form.append(save);host.append(form);
         form.onsubmit=async e=>{e.preventDefault();const n=Number(plan.value),y=year;if(!Number.isInteger(n)||n<1||n>100000)return;if(annual!==null&&n!==annual&&!window.confirm('Изменить зафиксированный годовой план с '+annual+' на '+n+'?'))return;await persist(y,0,n,save)};
+        const monthly=el('section',undefined,'sales-v5-month-plan');const monthHead=el('div',undefined,'sales-v4-dialog-head sales-v5-plan-heading');monthHead.append(el('h3','План-факт за месяц'));const monthPicker=select(months.map((m,i)=>[String(i+1),m]),String(monthNo));monthPicker.setAttribute('aria-label','Месяц план-факта');monthPicker.classList.add('sales-v5-period-picker');monthPicker.onchange=()=>{monthNo=Number(monthPicker.value);planningMonth=monthNo;draw()};monthHead.append(monthPicker);monthly.append(monthHead);
+        const mg=goals[monthNo-1],mf=actual[monthNo-1];monthly.append(metricGrid([['Цель месяца',fmt(mg),stored(year,monthNo)?'Управленческая цель':mg===null?'Не задана':'Ориентир из плана месяца'],['Факт за месяц',String(mf),months[monthNo-1]+' '+year,'positive'],['Выполнение цели',pct(mf,mg),'Факт / цель'],['Осталось до цели',fmt(mg===null?null:Math.max(0,mg-mf)),mg!==null&&mf>=mg?'Цель достигнута':'Лагерей']]),progressMetric('Выполнение месячной цели',mf,mg));
+        const editMonth=button(mg===null?'Задать цель месяца':'Изменить цель месяца',()=>editGoal(year,monthNo,mg));editMonth.classList.add('sales-v5-quiet-link');monthly.append(editMonth);host.append(monthly);
         let cum=0;const rows=months.map((m,i)=>{const no=i+1,v=goals[i],f=actual[i];cum+=f;const edit=button(stored(year,no)?String(v):v===null?'Задать цель':String(v)+' · ориентир',()=>editGoal(year,no,v));edit.classList.add('sales-v4-card-link');edit.setAttribute('aria-label','Цель '+m);return [m,edit,String(f),pct(f,v),v===null?'—':String(f-v>0?'+'+(f-v):f-v),String(cum)]});
         host.append(el('h3','Помесячный план-факт'),table(['Месяц','Цель','Факт','Выполнение','Отклонение от цели','Факт накопительно'],rows),el('p','Цели в этой таблице независимы от фиксированного годового плана и зарплатного расчёта. «Ориентир» — текущая цель из старого месячного плана; нажми, чтобы задать отдельную управленческую цель. Факт соответствует действующей доске: по дате зачёта, при её отсутствии — по дате подписания, без расторгнутых договоров. Исторический факт ограничен полнотой реестра.','sales-v4-fin-notice'));
       }
@@ -291,7 +294,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       clients.append(metricGrid([['Активные лагеря',String(new Set(activeContracts.map(c=>c.client_id)).size),''],['Без тарифа',String(activeContracts.filter(c=>!effective(c)).length),'Договоров'],['Без номера договора',String(activeContracts.filter(c=>!c.contract_number?.trim()).length),'Договоров'],['Без ссылок CRM',String(model.filter(c=>{const x=data.crm.find(t=>t.client_id===c.client_id);return !x?.bitrix_campbox||!x?.bitrix_travelline}).length),'Лагерей']]));
       clients.append(button('Финансовые карточки',()=>go('clientmoney')));
       const products=block('Продуктовый охват','Подключения среди активных клиентов',()=>go('coverage'),'Подробнее');
-      const statuses=model.flatMap(c=>core.productCodes.map(p=>c.products[p]));products.append(metricGrid([['Подключено',String(statuses.filter(s=>s==='connected').length),'Продуктовых позиций'],['В работе',String(statuses.filter(s=>['offered','connecting'].includes(s)).length),'Предложения и подключения'],['Не предложено',String(statuses.filter(s=>s==='not_offered').length),'Потенциал допродаж'],['Не проверено',String(statuses.filter(s=>s==='unknown').length),'Требуют проверки']]));
+      const statuses=model.flatMap(c=>core.productCodes.filter(p=>p!=='acquiring').map(p=>c.products[p]));products.append(metricGrid([['Подключено',String(statuses.filter(s=>s==='connected').length),'Продуктовых позиций'],['В работе',String(statuses.filter(s=>['offered','connecting'].includes(s)).length),'Предложения и подключения'],['Не предложено',String(statuses.filter(s=>s==='not_offered').length),'Потенциал допродаж'],['Не проверено',String(statuses.filter(s=>s==='unknown').length),'Требуют проверки']]));
       annualData.append(metricGrid([['Факт за год',String(actual),'По реестру'],['Факт за месяц',String(monthActual),month]]));
       moneyData.append(el('p','Загрузка финансов…'));
       (async()=>{try{const [plans,operational]=await Promise.all([all('sales_v4_management_plans','year,month_no,value','year','month_no'),all('month_settings','month,target_plan','month')]);if(!active()||!annualData.isConnected)return;const plan=plans.find(p=>p.year===year&&p.month_no===0)?.value,goal=plans.find(p=>p.year===year&&p.month_no===Number(month.slice(5)))?.value??operational.find(p=>p.month===month+'-01')?.target_plan;
@@ -301,7 +304,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     }
     function renderCoverage(){
       const model=core.productMatrix(data.clients,data.contracts,data.products,data.overrides).filter(c=>c.active);
-      content.append(el('h3','Продуктовый охват'),table(['Продукт','Подключено','Не предложен','В работе','Не проверено'],core.productCodes.map(p=>[labels[p],model.filter(c=>c.products[p]==='connected').length,model.filter(c=>c.products[p]==='not_offered').length,model.filter(c=>['offered','connecting'].includes(c.products[p])).length,model.filter(c=>c.products[p]==='unknown').length])),button('Открыть продуктовую матрицу',()=>window.v13Go('v4-products')));
+      content.append(el('h3','Продуктовый охват'),table(['Продукт','Подключено','Не предложен','В работе','Не проверено'],core.productCodes.filter(p=>p!=='acquiring').map(p=>[labels[p],model.filter(c=>c.products[p]==='connected').length,model.filter(c=>c.products[p]==='not_offered').length,model.filter(c=>['offered','connecting'].includes(c.products[p])).length,model.filter(c=>c.products[p]==='unknown').length])),button('Открыть продуктовую матрицу',()=>window.v13Go('v4-products')));
     }
     function renderDebt(){renderFinanceDashboard(false,'clients','debt');}
     function renderProductReport(){
@@ -398,19 +401,19 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       const model=core.productMatrix(data.clients,data.contracts,data.products,data.overrides);
       const link=(title,raw)=>{if(!raw)return '—';try{const a=el('a',title);a.href=validUrl(raw);a.target='_blank';a.rel='noopener noreferrer';return a}catch{return '—'}};
       const draw=()=>{const rows=model.filter(c=>c.client_name.toLocaleLowerCase('ru').includes(search.value.toLocaleLowerCase('ru'))&&(filter.value==='all'||filter.value==='active'&&c.active||filter.value==='inactive'&&!c.active||filter.value==='missing'&&(!data.crm.find(x=>x.client_id===c.client_id)?.bitrix_campbox||!data.crm.find(x=>x.client_id===c.client_id)?.bitrix_travelline))).sort((a,b)=>a.client_name.localeCompare(b.client_name,'ru'));
-        listing.replaceChildren(el('p',rows.length+' клиентов'),table(['Лагерь','Статус','Договоры','Продукты','Битрикс CampBox','Битрикс TravelLine','Финансы'],rows.map(c=>{const m=data.crm.find(x=>x.client_id===c.client_id)||{};return [button(c.client_name,()=>{clientId=c.client_id;drawDetail();detail.scrollIntoView({block:'nearest'})}),c.active?'Активен':'Неактивен',String(data.contracts.filter(x=>x.client_id===c.client_id).length),Object.values(c.products).filter(x=>x==='connected').length+' подключено',link('Открыть',m.bitrix_campbox),link('Открыть',m.bitrix_travelline),button('Финансы',run(async()=>{await loadFinance();if(active())showClientFinance(c.client_id)}))]})));};
+        listing.replaceChildren(el('p',rows.length+' клиентов'),table(['Лагерь','Статус','Договоры','Продукты','Битрикс CampBox','Битрикс TravelLine','Финансы'],rows.map(c=>{const m=data.crm.find(x=>x.client_id===c.client_id)||{};return [button(c.client_name,()=>{clientId=c.client_id;drawDetail();detail.scrollIntoView({block:'nearest'})}),c.active?'Активен':'Неактивен',String(data.contracts.filter(x=>x.client_id===c.client_id).length),core.productCodes.filter(p=>p!=='acquiring'&&c.products[p]==='connected').length+' подключено',link('Открыть',m.bitrix_campbox),link('Открыть',m.bitrix_travelline),button('Финансы',run(async()=>{await loadFinance();if(active())showClientFinance(c.client_id)}))]})));};
       const drawDetail=()=>{detail.replaceChildren();const c=model.find(x=>x.client_id===clientId);if(!c)return;detail.append(el('h3',c.client_name),el('p',c.active?'Активный клиент':'Неактивный клиент'));const meta=data.crm.find(x=>x.client_id===clientId)||{};const box=el('div',undefined,'sales-v4-fields');
         const cb=field(box,'Битрикс CampBox',input('url',meta.bitrix_campbox||''));const tl=field(box,'Битрикс TravelLine',input('url',meta.bitrix_travelline||''));detail.append(box);
         for(const [title,raw] of [['Открыть CampBox',meta.bitrix_campbox],['Открыть TravelLine',meta.bitrix_travelline]])if(raw){const a=link(title,raw);if(a instanceof Node)detail.append(a)}
         const id=c.client_id;detail.append(button('Сохранить ссылки',run(async()=>{await request(sb.from('sales_v4_client_crm').upsert({client_id:id,bitrix_campbox:validUrl(cb.value),bitrix_travelline:validUrl(tl.value),updated_at:new Date().toISOString()}));await refresh()})));
         const fin=button('Финансовая карточка',run(async()=>{await loadFinance();if(active()&&detail.isConnected)showClientFinance(id,fin)}));fin.classList.add('sales-v4-card-link');detail.append(fin);
         detail.append(el('h3','Договоры и условия'),table(['Договор','Подписан','Статус','Начало начислений','Минимум / фикс.'],data.contracts.filter(x=>x.client_id===id).map(x=>{const t=data.terms.filter(t=>t.contract_id===x.id&&t.effective_month<=new Date().toISOString().slice(0,7)+'-01').sort((a,b)=>b.effective_month.localeCompare(a.effective_month))[0];return [x.contract_number||'Без номера',x.signed_date||'—',x.status,t?.billing_start||'Не задано',t?rub(t.minimum_cents):'—']})));
-        detail.append(el('h3','Подключённые продукты'),el('p',core.productCodes.filter(p=>c.products[p]==='connected').map(p=>labels[p]).join(' · ')||'Нет подтверждённых подключений'),button('Перейти к продуктам',()=>window.v13Go('v4-products')),button('Перейти к тарифам',()=>window.salesV4OpenFinance('terms')));
+        detail.append(el('h3','Подключённые продукты'),el('p',core.productCodes.filter(p=>p!=='acquiring'&&c.products[p]==='connected').map(p=>labels[p]).join(' · ')||'Нет подтверждённых подключений'),button('Перейти к продуктам',()=>window.v13Go('v4-products')),button('Перейти к тарифам',()=>window.salesV4OpenFinance('terms')));
       };
       search.oninput=draw;filter.onchange=draw;draw();drawDetail();
     }
     function renderProducts(){
-      const search=input('search');search.placeholder='Поиск лагеря';const product=select([['all','Все продукты'],...Object.entries(labels)]);const filter=select([['all','Все статусы'],...Object.entries(states)]);
+      const search=input('search');search.placeholder='Поиск лагеря';const product=select([['all','Все продукты'],...Object.entries(labels).map(([p,l])=>[p,p==='acquiring'?'Эквайринг · сервис':l])]);const filter=select([['all','Все статусы'],...Object.entries(states)]);
       const opts=el('div',undefined,'sales-v4-actions');field(opts,'Поиск',search);field(opts,'Продукт',product);field(opts,'Статус',filter);content.append(opts);
       const cards=el('div',undefined,'sales-v4-fields');content.insertBefore(cards,opts);
       const matrix=el('div');content.append(matrix);
@@ -420,12 +423,25 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
         const previous=matrix.querySelector('.sales-v4-scroll');const top=previous?.scrollTop||0,left=previous?.scrollLeft||0;
         const clients=model(),chosen=product.value,cols=chosen==='all'?core.productCodes:[chosen],activeClients=clients.filter(c=>c.active);
         cards.replaceChildren();
-        for(const p of core.productCodes){const a=el('div',undefined,'sales-v4-metric');a.append(el('span',labels[p]),el('strong',activeClients.filter(c=>c.products[p]==='connected').length+' / '+activeClients.length),button('Показать',()=>{product.value=p;draw()}));cards.append(a);}
-        const rows=clients.filter(c=>c.client_name.toLocaleLowerCase('ru').includes(search.value.toLocaleLowerCase('ru'))&&(filter.value==='all'||cols.some(p=>c.products[p]===filter.value))).sort((a,b)=>a.client_name.localeCompare(b.client_name,'ru'));
-        matrix.replaceChildren(el('p',rows.length+' клиентов · нажмите на статус для редактирования'),table(['Лагерь',...cols.map(p=>labels[p])],rows.map(c=>[c.client_name,...cols.map(p=>{
+        for(const p of core.productCodes){const a=el('div',undefined,'sales-v4-metric');const n=p==='acquiring'?activeClients.filter(c=>c.products.comfort_booking==='connected'||provider(c)).length:activeClients.filter(c=>c.products[p]==='connected').length;a.append(el('span',p==='acquiring'?'Эквайринг · известен сервис':labels[p]),el('strong',n+' / '+activeClients.length),button('Показать',()=>{product.value=p;draw()}));cards.append(a);}filter.disabled=chosen==='acquiring';
+        const rows=clients.filter(c=>c.client_name.toLocaleLowerCase('ru').includes(search.value.toLocaleLowerCase('ru'))&&(chosen==='acquiring'||filter.value==='all'||cols.some(p=>p!=='acquiring'&&c.products[p]===filter.value))).sort((a,b)=>a.client_name.localeCompare(b.client_name,'ru'));
+        matrix.replaceChildren(el('p',rows.length+' клиентов · нажмите на статус или название эквайринга для редактирования'),table(['Лагерь',...cols.map(p=>labels[p])],rows.map(c=>[c.client_name,...cols.map(p=>{
+          if(p==='acquiring'){const cb=c.products.comfort_booking==='connected',v=cb?'Comfort Booking':provider(c)||'Указать сервис';if(cb){const s=el('span',v,'sales-v4-product-state');s.dataset.state='connected';s.title='Подключён Comfort Booking';return s}const b=button(v,()=>editProvider(c,b));b.className='sales-v4-product-state sales-v4-status-button';b.dataset.client=c.client_id;b.dataset.product=p;b.setAttribute('aria-label',c.client_name+' · Эквайринг · '+v);return b}
           const b=button(states[c.products[p]],()=>edit(c,p,b));b.className='sales-v4-product-state sales-v4-status-button';b.dataset.state=c.products[p];b.dataset.client=c.client_id;b.dataset.product=p;b.title='Редактировать: '+c.client_name+' · '+labels[p];b.setAttribute('aria-label',c.client_name+' · '+labels[p]+' · '+states[c.products[p]]);return b;
         })])));
         const next=matrix.querySelector('.sales-v4-scroll');if(next){next.scrollTop=top;next.scrollLeft=left}
+      }
+      function provider(c){return data.overrides.find(o=>o.client_id===c.client_id&&o.product_type==='acquiring')?.provider_name?.trim()||''}
+      function editProvider(c,trigger){
+        if(!active()||opened||c.products.comfort_booking==='connected')return;
+        const id=c.client_id,old=data.overrides.find(o=>o.client_id===id&&o.product_type==='acquiring');
+        const dlg=el('dialog',undefined,'sales-v4-product-dialog');opened=dlg;dlg.setAttribute('aria-labelledby','salesV4ProviderTitle');const title=el('h3','Эквайринг');title.id='salesV4ProviderTitle';
+        const form=el('form'),fields=el('div',undefined,'sales-v4-dialog-fields');const val=field(fields,'Банк / платёжный сервис',input('text',provider(c)));val.maxLength=160;val.placeholder='Например, Сбер, Т-Банк, ЮKassa';const error=el('p',undefined,'sales-v4-dialog-error');error.setAttribute('role','alert');const footer=el('div',undefined,'sales-v4-dialog-footer');let saving=false,saved=false;
+        const cancel=button('Отмена',()=>{if(!saving)dlg.close()});const save=el('button','Сохранить','btn primary');save.type='submit';footer.append(cancel,save);form.append(fields,el('p','Пустое поле — сервис не указан. Статусы продуктов и начисления не меняются.','sales-v4-muted'),error,footer);dlg.append(title,el('p',c.client_name,'sales-v4-muted'),form);content.append(dlg);
+        dlg.addEventListener('cancel',e=>{if(saving)e.preventDefault()});dlg.addEventListener('close',()=>{opened=null;dlg.remove();if(!active())return;const target=saved?Array.from(matrix.querySelectorAll('button[data-client]')).find(b=>b.dataset.client===id&&b.dataset.product==='acquiring'):trigger;if(target?.isConnected)target.focus({preventScroll:true})});
+        form.onsubmit=async e=>{e.preventDefault();if(!active()||saving)return;saving=true;save.disabled=cancel.disabled=val.disabled=true;error.textContent='';const row={client_id:id,product_type:'acquiring',status:old?.status||c.products.acquiring,connected_on:old?.connected_on||null,note:old?.note||'',provider_name:val.value.trim(),updated_at:new Date().toISOString()};
+          try{await request(sb.from('sales_v4_product_status').upsert(row,{onConflict:'client_id,product_type'}));if(!active()||!dlg.isConnected)return;data.overrides=data.overrides.filter(o=>o.client_id!==id||o.product_type!=='acquiring');data.overrides.push(row);draw();saved=true;dlg.close();status.textContent='Эквайринг сохранён'}catch(e){if(dlg.isConnected)error.textContent='Не удалось сохранить: '+e.message}finally{saving=false;save.disabled=cancel.disabled=val.disabled=false}
+        };dlg.showModal();val.focus();
       }
       function edit(c,code,trigger){
         if(!active()||opened)return;
