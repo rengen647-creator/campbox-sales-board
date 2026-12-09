@@ -26,6 +26,7 @@ create table public.sales_v4_product_status (
  product_type text not null check(product_type in ('campbox','site','comfort_booking','order_management','maps','acquiring','site_support')),
  status text not null check(status in ('unknown','not_offered','offered','connecting','connected','disconnected')),
  connected_on date,
+ provider_name text not null default '' check(char_length(provider_name)<=160),
  note text not null default '',
  updated_at timestamptz not null default now(),
  primary key(client_id,product_type)
