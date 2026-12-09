@@ -144,3 +144,9 @@ html.os3 #mainApp.v13-live .v13-screen .coach-grid{grid-template-columns:minmax(
 @media(max-width:1250px){html.os3 #mainApp.v13-live .v13-screen .coach-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){html.os3 #mainApp.v13-live .v13-screen .coach-bottom{grid-template-columns:minmax(0,1fr)}}
 }
+
+@media screen{
+html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person,html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person .coach-person-head,html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person .coach-person-head>div{background:var(--os-surface)!important;color:var(--os-text)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person .coach-person-head h3{background:transparent!important;color:var(--os-text)!important}
+html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person .coach-person-head small{background:transparent!important;color:var(--os-muted)!important}
+}
