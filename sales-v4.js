@@ -162,7 +162,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     async function refresh(){
       financeData=null;
       const [clients,contracts,products,terms,crm,overrides]=await Promise.all([
-        all('salary_clients','id,client_name,active'),all('salary_contracts','id,client_id,contract_number,status,signed_date,credited_date'),
+        all('salary_clients','id,client_name,active,contract_number'),all('salary_contracts','id,client_id,contract_number,status,signed_date,credited_date'),
         all('salary_client_products','id,contract_id,client_id,product_type,active'),
         all('sales_v4_billing_terms','*','contract_id','effective_month'),all('sales_v4_client_crm','*','client_id'),
         all('sales_v4_product_status','*','client_id','product_type')
@@ -321,7 +321,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       function exportFile(){
         const wb=XLSX.utils.book_new();
         const rows=doc.rows.map(r=>[r.contract_id,r.client_id,doc.month,doc.version,r.client_name,r.contract_number,...products.map(p=>{const n=cell(r,p);return n==null?null:n/100}),r.hint]);
-        const sheet=XLSX.utils.aoa_to_sheet([headers,...rows]);sheet['!cols']=[{wch:38},{wch:38},{wch:12},{wch:34},{wch:42},{wch:22},...products.map(()=>({wch:24})),{wch:75}];
+        const sheet=XLSX.utils.aoa_to_sheet([headers,...rows]);for(let i=1;i<=rows.length;i++){const addr=XLSX.utils.encode_cell({r:i,c:5});sheet[addr]={t:'s',v:String(rows[i-1][5]||''),z:'@'};}sheet['!cols']=[{wch:38},{wch:38},{wch:12},{wch:34},{wch:42},{wch:22},...products.map(()=>({wch:24})),{wch:75}];
         sheet['!autofilter']={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:rows.length,c:headers.length-1}})};
         XLSX.utils.book_append_sheet(wb,sheet,'Начисления');
         XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Как заполнить реестр'],['Внесите итоговую сумму счёта в рублях с НДС по каждому продукту.'],['Пусто = не менять начисление; 0 = ноль.'],['Не меняйте ID, период, версию и заголовки; не удаляйте строки.'],['Номер договора: текст, до 120 символов. Пусто = не менять номер.'],['Строки без активного договора: можно сохранить номер в карточке клиента, но не начисления.'],['Формулы в суммах и номерах не допускаются.'],['Сначала загрузите для проверки, затем подтвердите запись.']]),'Инструкция');
@@ -335,7 +335,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
         const originals=new Map(snap.rows.map(r=>[r.contract_id,r])),seen=new Set(),changes=[];
         for(let i=1;i<rows.length;i++){const a=rows[i];if(a.every(v=>v==null||v===''))continue;const r=originals.get(a[0]);
           if(!r||seen.has(a[0])||a[1]!==r.client_id||a[2]!==snap.month||a[3]!==snap.version)throw Error('Неверная строка или устаревшая версия: '+(i+1));seen.add(a[0]);
-          const numberCell=sh[XLSX.utils.encode_cell({r:i,c:5})],rawNumber=a[5];if(numberCell?.f)throw Error('Формула в номере договора: строка '+(i+1));if(rawNumber!=null&&rawNumber!==''){if(typeof rawNumber!=='string')throw Error('Номер договора должен быть текстом: строка '+(i+1));const n=rawNumber.trim();if(n.length>120||/[\x00-\x1f\x7f]/.test(n))throw Error('Неверный номер договора: строка '+(i+1));if(n&&n!==String(r.contract_number||''))changes.push({contract_id:r.contract_id,client_id:r.client_id,product_type:'contract_number',new_number:n,old_number:r.contract_number||''});}
+          const numberCell=sh[XLSX.utils.encode_cell({r:i,c:5})],rawNumber=a[5];if(numberCell?.f)throw Error('Формула в номере договора: строка '+(i+1));if(rawNumber!=null&&rawNumber!==''){if(typeof rawNumber!=='string'&&!(typeof rawNumber==='number'&&Number.isSafeInteger(rawNumber)&&rawNumber>=0))throw Error('Номер договора должен быть текстом: строка '+(i+1));const n=String(rawNumber).trim();if(n.length>120||/[\x00-\x1f\x7f]/.test(n))throw Error('Неверный номер договора: строка '+(i+1));if(n&&n!==String(r.contract_number||''))changes.push({contract_id:r.contract_id,client_id:r.client_id,product_type:'contract_number',new_number:n,old_number:r.contract_number||''});}
           for(let j=0;j<products.length;j++){const p=products[j],v=a[6+j],c=sh[XLSX.utils.encode_cell({r:i,c:6+j})];if(c?.f)throw Error('Формула в строке '+(i+1)+' · '+labels[p]);if(v===null||v==='')continue;
             const cents=Math.round(Number(v)*100);if(typeof v!=='number'||!Number.isFinite(v)||v<0||!Number.isSafeInteger(cents)||cents>99999999999999||Math.abs(v-cents/100)>1e-7)throw Error('Некорректная сумма: строка '+(i+1)+' · '+labels[p]);
             const old=r.existing?.[p]?.cents??null;if(old===cents||old===null&&cents===0)continue;
@@ -479,7 +479,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     function renderAudit(){
       const body=el('div');content.append(body);
       const actor=id=>!id?'Система':(typeof profiles!=='undefined'&&Array.isArray(profiles)?profiles.find(p=>p.id===id)?.full_name:null)||id;
-      const entity={sales_v4_billing_terms:'Тариф',sales_v4_client_crm:'CRM-ссылки',sales_v4_product_status:'Продукт',sales_finance_charges:'Начисление',sales_v4_management_plans:'План / цель',product_report:'Импорт Excel'};
+      const entity={sales_v4_billing_terms:'Тариф',sales_v4_client_crm:'CRM-ссылки',sales_v4_product_status:'Продукт',sales_finance_charges:'Начисление',sales_v4_management_plans:'План / цель',product_report:'Импорт Excel',contract_number_excel:'Номер договора (Excel)'};
       const timestamp=v=>v?new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}):'—';
       (async()=>{try{const [events,revisions,closedMonths]=await Promise.all([
         request(sb.from('sales_v4_audit').select('id,entity,action,old_data,new_data,actor_id,created_at').order('id',{ascending:false}).range(0,199)),
