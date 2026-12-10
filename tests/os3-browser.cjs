@@ -13,7 +13,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await page.setViewportSize({width,height:900});await page.evaluate(theme=>document.documentElement.classList.toggle('cb-apple-light',theme==='light'),theme);
   for(const screen of screens){
    await page.evaluate(screen=>window.v13Go(screen),screen);await page.locator('#v13-'+screen+'.active').waitFor();
-   if(screen==='finance')await page.locator('#finMatrixRows tr').waitFor();if(screen==='salary')await page.locator('#salaryMine .salary-kpi').first().waitFor();
+   if(screen==='finance'){await page.evaluate(()=>window.salesV4OpenFinance('receiptstats'));await page.locator('#finMatrixRows tr').waitFor();}if(screen==='salary')await page.locator('#salaryMine .salary-kpi').first().waitFor();
    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
    const state=await page.evaluate(()=>{const ids=[...document.querySelectorAll('[id]')].map(e=>e.id);return {width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,duplicates:ids.filter((x,i)=>ids.indexOf(x)!==i),inputs:document.querySelectorAll('#v13TodayPlan [data-v13-fact]').length};});
    const label=theme+'-'+width+'-'+screen;checks.push({label,...state});if(state.scroll>state.width+3)failures.push(label+': horizontal overflow '+JSON.stringify(state));if(state.duplicates.length)failures.push(label+': duplicate IDs '+state.duplicates);assert.equal(state.inputs,5);
@@ -35,7 +35,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await page.evaluate(()=>document.body.classList.add('v13-print-report'));await page.pdf({path:out+'/report-'+role+'-'+period+'-'+type+'.pdf',format:'A4',printBackground:true});await page.evaluate(()=>document.body.classList.remove('v13-print-report'));
   checks.push(require('./verify-report-pdf.cjs').verifyReportPdf(out+'/report-'+role+'-'+period+'-'+type+'.pdf',context,expected));
  }
- await page.evaluate(()=>{currentProfile.role='manager';window.v13Go('finance');});await page.locator('#finMatrixRows tr').waitFor();const finance=await page.locator('#finStats').innerText();assert.match(finance,/6\s*000/);assert.match(finance,/10\s*000/);assert.ok(!/8\s*000/.test(finance));
+ await page.evaluate(()=>{currentProfile.role='manager';window.v13Go('finance');window.salesV4OpenFinance('receiptstats');});await page.locator('#finMatrixRows tr').waitFor();const finance=await page.locator('#finStats').innerText();assert.match(finance,/6\s*000/);assert.match(finance,/10\s*000/);assert.ok(!/8\s*000/.test(finance));
  await page.locator('[data-fin-month="2026-10"]').click();await page.locator('#os3FinanceInspector[open]').waitFor();assert.match(await page.locator('#os3FinanceInspector').innerText(),/6\s*000/);await page.keyboard.press('Escape');
  await page.evaluate(()=>window.v13Go('analytics'));assert.equal(await page.locator('.os3-spark').count(),4);await page.locator('#v13-analytics .os3-point').first().focus();assert.ok((await page.locator('#v13-analytics .os3-chart-readout').first().innerText()).includes('·'));
  await page.evaluate(()=>window.v13Go('salary'));await page.locator('[data-salary-confirmed] b').waitFor();assert.equal((await page.locator('[data-salary-confirmed] b').innerText()).replace(/\s/g,''),'491,80₽');assert.equal((await page.locator('[data-salary-total] b').innerText()).replace(/\s/g,''),'655,73₽');assert.match(await page.locator('[data-salary-total]').innerText(),/включая предварительные/);
