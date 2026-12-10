@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://kcjzrwmznahhischkrah.supabase.co; base-uri 'none'; form-action 'none'; img-src 'self' data:; object-src 'none'">
+<title>CampBox · Аналитика только для чтения</title><link rel="stylesheet" href="./reader.css"></head><body>
+<main><header><p class="eyebrow">CAMPBOX / SALES OS</p><h1>Управленческая аналитика</h1><p>Защищённая сводка · Только чтение</p></header>
+<section id="login"><h2>Вход в аналитику</h2><p>Используйте выделенную учётную запись для аналитики. Не входите под администратором или менеджером основной доски.</p>
+<form id="signin"><label>Электронная почта<input id="email" type="email" required autocomplete="username"></label><label>Пароль<input id="password" type="password" required autocomplete="current-password"></label><button id="submit" type="submit">Войти</button></form></section>
+<section id="report" hidden><div class="toolbar"><h2>Сводка отдела</h2><button id="logout" type="button" class="secondary">Выйти</button></div><form id="filters"><label>Расчётный месяц<input id="period" type="month" min="2020-01" required></label><button type="submit" id="refresh">Получить данные</button></form><p id="asof"></p><div id="output"></div></section>
+<p id="status" role="status" aria-live="polite"></p><footer>Данные не публикуются в репозитории. Сессия хранится только до закрытия или обновления страницы. Для ChatGPT Work: пользователь самостоятельно выполняет вход; ассистент читает только показанную сводку.</footer>
+</main><script src="./reader.js" defer></script></body></html>

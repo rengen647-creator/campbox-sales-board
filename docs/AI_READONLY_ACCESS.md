@@ -14,3 +14,6 @@ Month/year plan and fact; aggregate activity; recorded receipts, charges, estima
 
 ## Operational notes
 This is a REST RPC endpoint, not an installed AI connector. The appropriate read-only tool wrapper and authentication configuration depend on the receiving AI platform. Do not give the recipient access to the Supabase project itself. The integration must not store business data in public files, and should use an approved processing environment. Revocation prevents future requests but cannot recall copies already obtained.
+
+## ChatGPT Plus browser workflow
+Use the separate `ai-reader/` page on the existing GitHub Pages deployment, not the manager dashboard. The authorized human signs in to the dedicated reader account via the browser (never paste a password or token into ChatGPT), selects a month and requests analysis of the visible report. ChatGPT Work browser support and account access must be verified by the recipient. This is not a custom MCP connection. No account is granted by publishing the page. The page uses the existing public anon key, calls only Auth sign-in/logout and the fixed reporting RPC, retains an access token in memory only, and does not store data in localStorage. Sign out after use. Actual authorization remains server-side and expires independently of the page.
