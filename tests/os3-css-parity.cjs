@@ -10,7 +10,7 @@ await page.addStyleTag({content:'*,*::before,*::after{animation:none!important;t
 await page.evaluate(css=>{const style=document.createElement('style');style.id='qaOldStyles';style.textContent=css;document.querySelector('link[href*="sales-board.css"]').after(style);style.disabled=true;},css);
 for(const theme of ['light','dark'])for(const width of [375,430,820,1024,1280,1440,1593,1920])for(const screen of ['today','month','analytics','funnel','contracts','finance','team','salary','summary','report']){
  await page.setViewportSize({width,height:900});await page.evaluate(({theme,screen})=>{document.documentElement.classList.toggle('cb-apple-light',theme==='light');window.v13Go(screen);},{theme,screen});
- if(screen==='finance')await page.locator('#finMatrixRows tr').waitFor();if(screen==='salary')await page.locator('#salaryMine .salary-kpi').first().waitFor();
+ if(screen==='finance'){await page.evaluate(()=>window.salesV4OpenFinance('receiptstats'));await page.locator('#finMatrixRows tr').waitFor();}if(screen==='salary')await page.locator('#salaryMine .salary-kpi').first().waitFor();
  const label=`${theme}-${width}-${screen}`;
  await page.evaluate(()=>{document.getElementById('qaOldStyles').disabled=false;document.querySelector('link[href*="sales-board.css"]').disabled=true;});
  const geometryBefore=await page.evaluate(()=>[...document.querySelectorAll('body *')].filter(e=>e.getClientRects().length).map(e=>{const r=e.getBoundingClientRect();return [e.tagName,e.id,...[r.x,r.y,r.width,r.height].map(v=>Math.round(v*100)/100)];}));

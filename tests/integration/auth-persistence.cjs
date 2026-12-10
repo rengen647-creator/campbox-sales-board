@@ -21,7 +21,10 @@ async function poll(fn){for(let n=0;n<50;n++){if(await fn())return;await new Pro
  await db.query(fs.readFileSync('migrations/20261118_site_motivation_once.sql','utf8'));
  // Align old finance fixture with the live ledger's product dimension before applying V4.
  await db.query("alter table public.sales_finance_charges add column if not exists product_type text not null default 'campbox'; alter table public.sales_finance_charges drop constraint if exists sales_finance_charges_contract_id_month_key; create unique index if not exists sales_finance_charges_contract_month_product_uidx on public.sales_finance_charges(contract_id,month,product_type)");
+ await db.query('alter table public.salary_contracts add column if not exists contract_number text');
  await db.query(fs.readFileSync('implementation/sales-v4/schema-staging.sql','utf8'));
+ await db.query(fs.readFileSync('migrations/20261209_management_plans.sql','utf8'));
+ await db.query(fs.readFileSync('migrations/20261210_full_financial_audit.sql','utf8'));
  const admin=createClient(api,secret,{auth:{persistSession:false,autoRefreshToken:false}}),password='Disposable-Local-QA-2026!';const users={};
  for(const role of ['employee','manager']){const email=role+'@example.invalid';const r=await admin.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{full_name:'QA '+role}});if(r.error)throw r.error;users[role]={id:r.data.user.id,email};await db.query('update profiles set active=true,role=$1 where id=$2',[role,r.data.user.id]);}
  const date=new Date().toISOString().slice(0,10),month=date.slice(0,7)+'-01';
@@ -60,7 +63,7 @@ async function poll(fn){for(let n=0;n<50;n++){if(await fn())return;await new Pro
  if(role==='employee')assert.equal(v4.rpcCode,'42501');else assert.match(v4.rpcMessage||'',/Only closed months/);
  checks.push(role+': V4 PostgREST access and server-side RPC role checked');
  await page.evaluate(()=>v13Go('v4-clients'));
- if(role==='manager'){await page.locator('#v13-v4-clients #salesV4Panel').waitFor({state:'visible'});await page.locator('#salesV4Panel').getByRole('button',{name:'Isolated QA manager',exact:true}).waitFor();await page.evaluate(()=>v13Go('v4-products'));await page.locator('#v13-v4-products #salesV4Panel').waitFor({state:'visible'});}
+ if(role==='manager'){await page.locator('#v13-v4-clients #salesV4Panel').waitFor({state:'visible'});await page.locator('#salesV4Panel').getByRole('heading',{name:'Клиентская база'}).waitFor();await page.locator('#salesV4Panel').getByRole('button',{name:'QA manager',exact:true}).waitFor();await page.evaluate(()=>v13Go('v4-products'));await page.locator('#v13-v4-products #salesV4Panel').waitFor({state:'visible'});}
  else {assert.equal(await page.locator('#salesV4Panel').count(),0);assert.equal(await page.locator('#v13-today').evaluate(n=>n.classList.contains('active')),true);assert.equal(await page.locator('.v13-nav [data-v13-view="v4-clients"]').isVisible(),false);}
  checks.push(role+': V4 navigation role separation');
  const visibility=await page.evaluate(async()=>{const r=await sb.from('salary_contracts').select('contractor_id');if(r.error)throw r.error;return r.data;});assert.equal(visibility.length,role==='employee'?1:2);if(role==='employee')assert.equal(visibility[0].contractor_id,users.employee.id);
