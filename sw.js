@@ -1,4 +1,4 @@
-const CACHE = 'campbox-sales-os3-signed-fact-2026-11-03b-site-bonus-2026-11-18-contracting-2026-11-24-v5-20261210integrity53';
+const CACHE = 'campbox-sales-os3-signed-fact-2026-11-03b-site-bonus-2026-11-18-contracting-2026-11-24-v5-20261210integrity53-reader1';
 const SHELL = [
   './sales-v4.js?v=20261210integrity53', './sales-v4.css?v=20261209debt1', './sales-design-v5.css?v=20261209monthly52',
   './sales-board.css?v=20261027reqa',
@@ -34,6 +34,10 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Dedicated authenticated analytics is network-only, not a PWA shell.
+  const scope = new URL(self.registration.scope).pathname;
+  if (url.pathname === scope+'ai-reader' || url.pathname.startsWith(scope+'ai-reader/')) return;
+  if (req.mode === 'navigate' && url.pathname !== scope && url.pathname !== scope+'index.html') return;
 
   if (req.mode === 'navigate') {
     event.respondWith(
