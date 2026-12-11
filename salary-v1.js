@@ -430,10 +430,10 @@
         '</div><div id="salPayPreview" class="salary-callout good" style="margin-top:10px"></div>':
         '<div class="salary-empty">Сначала добавь активный договор в базе клиентов.</div>')+
       '</div></div>'+
-      '<div class="salary-card"><div class="salary-head"><div><h2>Реестр поступлений</h2><p>Все записи за '+esc(monthName(S.month))+'.</p></div><div class="salary-actions">'+monthControl('salaryPayMonth')+'<label class="btn">Импорт Excel<input id="salPayImport" type="file" accept=".xlsx,.xls" hidden></label></div></div><div class="salary-body">'+paymentsTable()+'</div></div>';
+      '<div class="salary-card"><div class="salary-head"><div><h2>Реестр поступлений</h2><p>Все записи за '+esc(monthName(S.month))+'.</p></div><div class="salary-actions">'+monthControl('salaryPayMonth')+'<button type="button" class="btn" id="salPayTemplate">Скачать шаблон Excel</button><label class="btn">Импорт Excel<input id="salPayImport" type="file" accept=".xlsx,.xls" hidden></label></div></div><div class="salary-body">'+paymentsTable()+'</div></div>';
     bindMonth('salaryPayMonth');
     ['salPayContract','salPayProduct','salPayEvent','salPayAmount','salPayNumber','salPayDate'].forEach(id=>q(id)?.addEventListener('input',paymentPreview));
-    q('salPayAdd')?.addEventListener('click',addPayment);q('salPayImport')?.addEventListener('change',e=>importPayments(e.target.files?.[0]));paymentPreview();
+    q('salPayAdd')?.addEventListener('click',addPayment);q('salPayTemplate')?.addEventListener('click',downloadPaymentsTemplate);q('salPayImport')?.addEventListener('change',e=>{const file=e.target.files?.[0];e.target.value='';importPayments(file)});paymentPreview();
   }
 
   function paymentPreview(){
@@ -878,28 +878,119 @@
     }catch(e){alert('Ошибка импорта: '+e.message)}
   }
 
+  function downloadPaymentsTemplate(){
+    if(!manager())return;
+    if(typeof XLSX==='undefined'){alert('Библиотека Excel не загрузилась. Обнови страницу.');return}
+    const wb=XLSX.utils.book_new();
+    const sheet=(name,rows,widths)=>{
+      const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=widths.map(w=>({wch:w}));
+      XLSX.utils.book_append_sheet(wb,ws,name);
+    };
+    sheet('Поступления',[['Дата','Клиент','Дата договора','Номер договора','Направление','Событие','Сумма','Номер оплаты']],[15,35,18,24,36,25,16,16]);
+    sheet('Договоры',[['Клиент','Дата договора','Номер договора','Статус'],...S.contracts.map(c=>[contractClient(c)?.client_name||'',dateRu(c.signed_date)==='—'?'':dateRu(c.signed_date),String(c.contract_number||''),c.status==='terminated'?'Расторгнут':'Действующий / на паузе'])],[35,18,24,28]);
+    sheet('Инструкция',[
+      ['Поле','Как заполнить'],
+      ['Дата','Фактическая дата поступления (ДД.ММ.ГГГГ).'],
+      ['Клиент','Скопируйте точное название из листа Договоры.'],
+      ['Дата договора / Номер договора','Скопируйте данные из листа Договоры. Если несколько договоров — обязательно уточните нужный. Номер храните как текст.'],
+      ['Направление','Используйте одно из значений ниже.'],
+      ...Object.values(PRODUCTS).map(p=>['Направление',p.label]),
+      ['Событие','Поступление или Выход сайта в ЖР (только разработка сайта).'],
+      ['Сумма','Число больше нуля. CampBox — с НДС; разработка и сопровождение сайта — без НДС. Для запуска сайта — 0.'],
+      ['Номер оплаты','Для разработки и сопровождения сайта обязателен: 1 — первый счёт, 2 и далее — последующие. Для других направлений можно оставить пустым.'],
+      ['Статус','Импортированные записи получают статус Подтверждено.'],
+      ['Импорт','Заполняйте только первый лист. Перед сохранением система проверит строки и попросит подтверждение. Совпадающие записи пропускаются.']
+    ],[28,105]);
+    XLSX.writeFile(wb,'CampBox_Шаблон_поступлений_'+S.month+'.xlsx');
+  }
+
+  function paymentImportDate(v){
+    const d=excelDate(v);if(!d)return null;
+    const t=new Date(d+'T00:00:00Z');return Number.isFinite(t.getTime())&&t.toISOString().slice(0,10)===d?d:null;
+  }
+
+  function paymentImportKey(p){
+    return JSON.stringify([p.contract_id,p.product_type,p.payment_date,p.event_type,Number(p.amount),Number(p.payment_number||0)]);
+  }
+
+  let paymentsImportBusy=false;
   async function importPayments(file){
-    if(!file||typeof XLSX==='undefined')return;
+    if(!file||!manager()||paymentsImportBusy)return;
+    if(typeof XLSX==='undefined'){alert('Библиотека Excel не загрузилась. Обнови страницу.');return}
+    paymentsImportBusy=true;
     try{
-      const wb=XLSX.read(await file.arrayBuffer(),{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]],rows=XLSX.utils.sheet_to_json(ws,{defval:''});let added=0,skipped=0;
-      for(const r of rows){
-        const name=String(r['Клиент']||r['client']||'').trim(),cc=S.clients.find(x=>x.client_name.trim().toLowerCase()===name.toLowerCase());if(!cc){skipped++;continue}
-        const signed=excelDate(r['Дата договора']||r['Дата подписания']||r['contract_date']);
-        let cnt=signed?S.contracts.find(c=>c.client_id===cc.id&&c.signed_date===signed):S.contracts.find(c=>c.client_id===cc.id&&c.status!=='terminated');
-        if(!cnt){skipped++;continue}
-        const type=parseProduct(String(r['Направление']||r['product']||''));if(!type){skipped++;continue}
-        const date=excelDate(r['Дата']||r['payment_date']);if(!date){skipped++;continue}
-        const event=String(r['Событие']||'').toLowerCase().includes('жр')?'site_live':'payment',amount=event==='site_live'?0:Number(r['Сумма']||r['amount']||0),num=Number(r['Номер оплаты']||r['payment_number']||0)||null;
+      const wb=XLSX.read(await file.arrayBuffer(),{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]],rows=XLSX.utils.sheet_to_json(ws,{defval:''});
+      if(!rows.length){alert('Файл пустой. Заполни первый лист шаблона.');return}
+      const planned=[],issues=[],seen=new Set(),siteOnce=new Set(),history=new Map();
+      for(const [i,r] of rows.entries()){
+        const line=(r.__rowNum__??i+1)+1, fail=msg=>issues.push('Строка '+line+': '+msg);
+        const name=String(r['Клиент']||r['client']||'').trim();
+        if(!name){fail('не указан клиент');continue}
+        const clients=S.clients.filter(x=>x.client_name.trim().toLowerCase()===name.toLowerCase());
+        if(clients.length!==1){fail('клиент не найден или неоднозначен: '+name);continue}
+        const cc=clients[0],rawSigned=r['Дата договора']||r['Дата подписания']||r['contract_date'],signed=paymentImportDate(rawSigned);
+        const number=String(r['Номер договора']||r['contract_number']||'').trim().toLowerCase();
+        if(rawSigned&&!signed){fail('некорректная дата договора');continue}
+        const matches=S.contracts.filter(c=>c.client_id===cc.id&&(signed?c.signed_date===signed:true)&&(number?String(c.contract_number||'').trim().toLowerCase()===number:true)&&((signed||number)?true:c.status!=='terminated'));
+        if(matches.length!==1){fail('договор не найден или неоднозначен: '+name);continue}
+        const cnt=matches[0],type=parseProduct(String(r['Направление']||r['product']||'')),date=paymentImportDate(r['Дата']||r['payment_date']);
+        if(!type||!date){fail('некорректная дата или направление');continue}
+        if((cnt.signed_date&&date<cnt.signed_date)||(cnt.terminated_date&&date>cnt.terminated_date)||(cnt.status==='terminated'&&!cnt.terminated_date)){fail('дата вне периода договора');continue}
+        const rawEvent=String(r['Событие']||'').trim().toLowerCase();
+        const event=rawEvent.includes('жр')||rawEvent==='site_live'?'site_live':'payment';
+        if(rawEvent&&!['поступление','payment','site_live'].includes(rawEvent)&&!rawEvent.includes('жр')){fail('неизвестное событие');continue}
+        const rawAmount=r['Сумма']||r['amount']||0;
+        const amount=event==='site_live'?0:Number(String(rawAmount).replace(/\s/g,'').replace(',','.'));
+        const rawNum=r['Номер оплаты']||r['payment_number']||'',num=event==='site_live'||rawNum===''?null:Number(rawNum);
+        if(event==='site_live'&&type!=='site'){fail('запуск возможен только для разработки сайта');continue}
+        if(event==='payment'&&(!Number.isFinite(amount)||amount<=0)){fail('сумма должна быть больше нуля');continue}
+        if((num!==null&&(!Number.isInteger(num)||num<1))||(event==='payment'&&(type==='site'||type==='site_support')&&!num)){fail('некорректный номер оплаты');continue}
+        if(!history.has(cnt.id)){
+          const existing=[];
+          for(let offset=0;;offset+=500){
+            const result=await sb.from('salary_payments').select('id,contract_id,product_type,payment_date,event_type,amount,payment_number,status').eq('contract_id',cnt.id).order('id').range(offset,offset+499);
+            if(result.error)throw Error('Не удалось проверить историю платежей: '+result.error.message);
+            const batch=result.data||[];existing.push(...batch);if(batch.length<500)break;
+          }
+          history.set(cnt.id,existing);
+        }
+        const row={payment_date:date,client_id:cc.id,contract_id:cnt.id,product_type:type,event_type:event,amount:round2(amount),payment_number:num,status:'confirmed',created_by:currentUser.id};
+        if(event==='payment'&&row.amount<=0){fail('сумма после округления должна быть больше нуля');continue}
+        const key=paymentImportKey(row),prior=history.get(cnt.id).filter(p=>p.status!=='excluded');
+        if(seen.has(key)||prior.some(p=>paymentImportKey(p)===key)){fail('совпадающее поступление уже есть');continue}
+        if(type==='site'&&(event==='site_live'||num===1)){
+          const onceKey=cnt.id+':'+event;
+          if(siteOnce.has(onceKey)||prior.some(p=>p.product_type==='site'&&(event==='site_live'?p.event_type==='site_live':p.event_type==='payment'&&Number(p.payment_number||1)===1))){fail('запуск сайта или первый счёт уже учтён');continue}
+          siteOnce.add(onceKey);
+        }
+        seen.add(key);planned.push({row,cc,cnt,line});
+      }
+      const details=issues.slice(0,12).join('\n')+(issues.length>12?'\n… и ещё '+(issues.length-12):'');
+      if(!planned.length){alert('Нет поступлений для загрузки.\n'+details);return}
+      if(!confirm('Готово к загрузке: '+planned.length+'\nБудет пропущено: '+issues.length+'\n'+details+'\n\nПодтвердить импорт?'))return;
+      let added=0,failed=[];
+      planned.sort((a,b)=>a.row.payment_date.localeCompare(b.row.payment_date));
+      for(const {row,cc,cnt,line} of planned){
+        const type=row.product_type,event=row.event_type,date=row.payment_date;
         let prod=product(cnt.id,type);
         if(!prod){
           const pi=await sb.from('salary_client_products').insert({client_id:cc.id,contract_id:cnt.id,product_type:type,first_payment_date:event==='payment'?date:null,active:true}).select('*').single();
-          if(pi.error){skipped++;continue}prod=pi.data;S.products.push(prod);
+          if(pi.error){failed.push('Строка '+line+': '+pi.error.message);continue}
+          prod=pi.data;S.products.push(prod);
         }
-        const ins=await sb.from('salary_payments').insert({payment_date:date,client_id:cc.id,contract_id:cnt.id,product_type:type,event_type:event,amount,payment_number:num,status:'confirmed',created_by:currentUser.id});
-        if(!ins.error){added++;if(!prod.first_payment_date&&event==='payment')await sb.from('salary_client_products').update({first_payment_date:date}).eq('id',prod.id)}else skipped++;
+        const ins=await sb.from('salary_payments').insert(row);
+        if(ins.error){failed.push('Строка '+line+': '+ins.error.message);continue}
+        added++;
+        if(!prod.first_payment_date&&event==='payment'){
+          const updated=await sb.from('salary_client_products').update({first_payment_date:date}).eq('id',prod.id);
+          if(updated.error)failed.push('Строка '+line+': платёж сохранён, но не обновлена дата первой оплаты');
+          else prod.first_payment_date=date;
+        }
       }
-      alert('Импортировано поступлений: '+added+'. Пропущено: '+skipped+'.');load();
+      alert('Импортировано поступлений: '+added+'. Пропущено при проверке: '+issues.length+'. Ошибок сохранения: '+failed.length+(failed.length?'\n'+failed.slice(0,10).join('\n'):''));
+      load();
     }catch(e){alert('Ошибка импорта: '+e.message)}
+    finally{paymentsImportBusy=false}
   }
 
   function parseProduct(v){
