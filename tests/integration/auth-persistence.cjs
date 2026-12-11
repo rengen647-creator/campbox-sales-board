@@ -26,6 +26,7 @@ async function poll(fn){for(let n=0;n<50;n++){if(await fn())return;await new Pro
  await db.query(fs.readFileSync('implementation/sales-v4/schema-staging.sql','utf8'));
  await db.query(fs.readFileSync('migrations/20261209_management_plans.sql','utf8'));
  await db.query(fs.readFileSync('migrations/20261210_full_financial_audit.sql','utf8'));
+ await db.query(fs.readFileSync('migrations/20261211_opening_balances.sql','utf8').split('CREATE OR REPLACE FUNCTION sales_v4_private.ai_management_summary')[0]);
  const admin=createClient(api,secret,{auth:{persistSession:false,autoRefreshToken:false}}),password='Disposable-Local-QA-2026!';const users={};
  for(const role of ['employee','manager']){const email=role+'@example.invalid';const r=await admin.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{full_name:'QA '+role}});if(r.error)throw r.error;users[role]={id:r.data.user.id,email};await db.query('update profiles set active=true,role=$1 where id=$2',[role,r.data.user.id]);}
  const date=new Date().toISOString().slice(0,10),month=date.slice(0,7)+'-01';

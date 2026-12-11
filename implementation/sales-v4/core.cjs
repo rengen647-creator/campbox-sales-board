@@ -54,26 +54,31 @@ function salesV4Core(){
     return clients.map(c=>({client_id:c.id,client_name:c.client_name,active:c.active,products:Object.fromEntries(productCodes.map(p=>{const key=c.id+'|'+p;return [p,explicit.get(key)||cells.get(key)||'unknown']}))}));
   }
   // Read-only management model; never allocate across contracts or products.
-  function financeSnapshot({clients,contracts,charges,payments,asOf,period}){
+  function financeSnapshot({clients,contracts,charges,payments,openingBalances=[],asOf,period}){
     if(!isoDay(asOf))throw Error('Invalid report date');
     const {start,end}=monthBounds(period),cutoff=asOf<end?asOf:new Date(new Date(end+'T00:00:00Z').getTime()-86400000).toISOString().slice(0,10);
     if(cutoff<start)throw Error('Future reporting month');
-    const fields=['charged','received','periodCharged','periodReceived','debt','overdue','noDue','unallocated','chargeCount','paymentCount'];
+    const fields=['charged','received','periodCharged','periodReceived','debt','overdue','noDue','unallocated','chargeCount','paymentCount','openingCount','openingAmount'];
     const zero=()=>Object.fromEntries(fields.map(k=>[k,0])),add=(a,b)=>{for(const k of fields)a[k]+=b[k];return a};
     const amount=v=>{if(v===null||v===''||!Number.isFinite(Number(v)))throw Error('Invalid financial amount');return money(Math.round(Number(v)*100))};
-    const cm=new Map(contracts.map(c=>[c.id,c])),groups=new Map(),rows=new Map(clients.map(c=>[c.id,{...zero(),client_id:c.id,client_name:c.client_name,active:c.active,products:{},contracts:{},chargeRows:[],paymentRows:[]}]));
+    const cm=new Map(contracts.map(c=>[c.id,c])),groups=new Map(),rows=new Map(clients.map(c=>[c.id,{...zero(),client_id:c.id,client_name:c.client_name,active:c.active,products:{},contracts:{},chargeRows:[],paymentRows:[],openingRows:[]}]));
     const total=zero(),products={},issues={unmatched:0};
-    const group=(id,code)=>{const key=id+'|'+code;if(!groups.has(key))groups.set(key,{...zero(),contract_id:id,product_type:code,charges:[],payments:[]});return groups.get(key)};
+    const group=(id,code)=>{const key=id+'|'+code;if(!groups.has(key))groups.set(key,{...zero(),contract_id:id,product_type:code,charges:[],payments:[],opening:null});return groups.get(key)};
     for(const c of charges){if(!isoDay(c.month)||c.month>cutoff)continue;if(!cm.has(c.contract_id)){issues.unmatched++;continue}const g=group(c.contract_id,c.product_type),v=amount(c.amount);g.charges.push({...c,cents:v});g.charged+=v;g.chargeCount++;if(c.month>=start)g.periodCharged+=v;}
     for(const p of payments){if(p.event_type!=='payment'||!['confirmed','paid'].includes(p.status)||!isoDay(p.payment_date)||p.payment_date>cutoff)continue;if(!cm.has(p.contract_id)||cm.get(p.contract_id).client_id!==p.client_id){issues.unmatched++;continue}const g=group(p.contract_id,p.product_type),v=amount(p.amount);g.payments.push({...p,cents:v});g.received+=v;g.paymentCount++;if(p.payment_date>=start)g.periodReceived+=v;}
+    for(const o of openingBalances){if(!isoDay(o.as_of)||o.as_of>cutoff)continue;if(!cm.has(o.contract_id)){issues.unmatched++;continue}const g=group(o.contract_id,o.product_type);if(!g.opening||o.as_of>g.opening.as_of)g.opening={...o,cents:amount(o.amount)};}
     for(const g of groups.values()){
       const c=cm.get(g.contract_id),r=rows.get(c.client_id);if(!r){issues.unmatched++;continue}
-      const first=g.charges.reduce((m,x)=>!m||x.month<m?x.month:m,null);
-      let available=first?g.payments.filter(p=>p.payment_date>=first).reduce((s,p)=>s+p.cents,0):0;
-      const before=g.received-available;
-      for(const ch of g.charges.sort((a,b)=>(a.due_date||a.month).localeCompare(b.due_date||b.month)||a.id.localeCompare(b.id))){const applied=Math.min(ch.cents,available);available-=applied;ch.remaining=ch.cents-applied;g.debt+=ch.remaining;if(!ch.due_date)g.noDue+=ch.remaining;else if(ch.due_date<cutoff)g.overdue+=ch.remaining;}
+      const op=g.opening,eligible=g.charges.filter(ch=>!op||ch.month>op.as_of);
+      const first=eligible.reduce((m,x)=>!m||x.month<m?x.month:m,null);
+      let available=g.payments.filter(p=>op?p.payment_date>op.as_of:first&&p.payment_date>=first).reduce((s,p)=>s+p.cents,0);
+      const before=op?0:g.received-available;
+      for(const ch of g.charges)if(op&&ch.month<=op.as_of){ch.remaining=null;ch.reconciled=true;}
+      const alloc=eligible.sort((a,b)=>(a.due_date||a.month).localeCompare(b.due_date||b.month)||a.id.localeCompare(b.id));
+      if(op){g.openingCount=1;g.openingAmount=op.cents;alloc.unshift(op);}
+      for(const ch of alloc){const applied=Math.min(ch.cents,available);available-=applied;ch.remaining=ch.cents-applied;g.debt+=ch.remaining;if(!ch.due_date)g.noDue+=ch.remaining;else if(ch.due_date<cutoff)g.overdue+=ch.remaining;}
       g.unallocated=before+available;
-      add(total,g);add(r,g);add(products[g.product_type]??=zero(),g);add(r.products[g.product_type]??=zero(),g);add(r.contracts[g.contract_id]??=zero(),g);r.chargeRows.push(...g.charges);r.paymentRows.push(...g.payments);
+      add(total,g);add(r,g);add(products[g.product_type]??=zero(),g);add(r.products[g.product_type]??=zero(),g);add(r.contracts[g.contract_id]??=zero(),g);r.chargeRows.push(...g.charges);r.paymentRows.push(...g.payments);if(op)r.openingRows.push(op);
     }
     return {period,cutoff,total,products,clients:[...rows.values()],issues};
   }
