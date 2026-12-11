@@ -55,26 +55,31 @@ function salesV4Core(){
     return clients.map(c=>({client_id:c.id,client_name:c.client_name,active:c.active,products:Object.fromEntries(productCodes.map(p=>{const key=c.id+'|'+p;return [p,explicit.get(key)||cells.get(key)||'unknown']}))}));
   }
   // Read-only management model; never allocate across contracts or products.
-  function financeSnapshot({clients,contracts,charges,payments,asOf,period}){
+  function financeSnapshot({clients,contracts,charges,payments,openingBalances=[],asOf,period}){
     if(!isoDay(asOf))throw Error('Invalid report date');
     const {start,end}=monthBounds(period),cutoff=asOf<end?asOf:new Date(new Date(end+'T00:00:00Z').getTime()-86400000).toISOString().slice(0,10);
     if(cutoff<start)throw Error('Future reporting month');
-    const fields=['charged','received','periodCharged','periodReceived','debt','overdue','noDue','unallocated','chargeCount','paymentCount'];
+    const fields=['charged','received','periodCharged','periodReceived','debt','overdue','noDue','unallocated','chargeCount','paymentCount','openingCount','openingAmount'];
     const zero=()=>Object.fromEntries(fields.map(k=>[k,0])),add=(a,b)=>{for(const k of fields)a[k]+=b[k];return a};
     const amount=v=>{if(v===null||v===''||!Number.isFinite(Number(v)))throw Error('Invalid financial amount');return money(Math.round(Number(v)*100))};
-    const cm=new Map(contracts.map(c=>[c.id,c])),groups=new Map(),rows=new Map(clients.map(c=>[c.id,{...zero(),client_id:c.id,client_name:c.client_name,active:c.active,products:{},contracts:{},chargeRows:[],paymentRows:[]}]));
+    const cm=new Map(contracts.map(c=>[c.id,c])),groups=new Map(),rows=new Map(clients.map(c=>[c.id,{...zero(),client_id:c.id,client_name:c.client_name,active:c.active,products:{},contracts:{},chargeRows:[],paymentRows:[],openingRows:[]}]));
     const total=zero(),products={},issues={unmatched:0};
-    const group=(id,code)=>{const key=id+'|'+code;if(!groups.has(key))groups.set(key,{...zero(),contract_id:id,product_type:code,charges:[],payments:[]});return groups.get(key)};
+    const group=(id,code)=>{const key=id+'|'+code;if(!groups.has(key))groups.set(key,{...zero(),contract_id:id,product_type:code,charges:[],payments:[],opening:null});return groups.get(key)};
     for(const c of charges){if(!isoDay(c.month)||c.month>cutoff)continue;if(!cm.has(c.contract_id)){issues.unmatched++;continue}const g=group(c.contract_id,c.product_type),v=amount(c.amount);g.charges.push({...c,cents:v});g.charged+=v;g.chargeCount++;if(c.month>=start)g.periodCharged+=v;}
     for(const p of payments){if(p.event_type!=='payment'||!['confirmed','paid'].includes(p.status)||!isoDay(p.payment_date)||p.payment_date>cutoff)continue;if(!cm.has(p.contract_id)||cm.get(p.contract_id).client_id!==p.client_id){issues.unmatched++;continue}const g=group(p.contract_id,p.product_type),v=amount(p.amount);g.payments.push({...p,cents:v});g.received+=v;g.paymentCount++;if(p.payment_date>=start)g.periodReceived+=v;}
+    for(const o of openingBalances){if(!isoDay(o.as_of)||o.as_of>cutoff)continue;if(!cm.has(o.contract_id)){issues.unmatched++;continue}const g=group(o.contract_id,o.product_type);if(!g.opening||o.as_of>g.opening.as_of)g.opening={...o,cents:amount(o.amount)};}
     for(const g of groups.values()){
       const c=cm.get(g.contract_id),r=rows.get(c.client_id);if(!r){issues.unmatched++;continue}
-      const first=g.charges.reduce((m,x)=>!m||x.month<m?x.month:m,null);
-      let available=first?g.payments.filter(p=>p.payment_date>=first).reduce((s,p)=>s+p.cents,0):0;
-      const before=g.received-available;
-      for(const ch of g.charges.sort((a,b)=>(a.due_date||a.month).localeCompare(b.due_date||b.month)||a.id.localeCompare(b.id))){const applied=Math.min(ch.cents,available);available-=applied;ch.remaining=ch.cents-applied;g.debt+=ch.remaining;if(!ch.due_date)g.noDue+=ch.remaining;else if(ch.due_date<cutoff)g.overdue+=ch.remaining;}
+      const op=g.opening,eligible=g.charges.filter(ch=>!op||ch.month>op.as_of);
+      const first=eligible.reduce((m,x)=>!m||x.month<m?x.month:m,null);
+      let available=g.payments.filter(p=>op?p.payment_date>op.as_of:first&&p.payment_date>=first).reduce((s,p)=>s+p.cents,0);
+      const before=op?0:g.received-available;
+      for(const ch of g.charges)if(op&&ch.month<=op.as_of){ch.remaining=null;ch.reconciled=true;}
+      const alloc=eligible.sort((a,b)=>(a.due_date||a.month).localeCompare(b.due_date||b.month)||a.id.localeCompare(b.id));
+      if(op){g.openingCount=1;g.openingAmount=op.cents;alloc.unshift(op);}
+      for(const ch of alloc){const applied=Math.min(ch.cents,available);available-=applied;ch.remaining=ch.cents-applied;g.debt+=ch.remaining;if(!ch.due_date)g.noDue+=ch.remaining;else if(ch.due_date<cutoff)g.overdue+=ch.remaining;}
       g.unallocated=before+available;
-      add(total,g);add(r,g);add(products[g.product_type]??=zero(),g);add(r.products[g.product_type]??=zero(),g);add(r.contracts[g.contract_id]??=zero(),g);r.chargeRows.push(...g.charges);r.paymentRows.push(...g.payments);
+      add(total,g);add(r,g);add(products[g.product_type]??=zero(),g);add(r.products[g.product_type]??=zero(),g);add(r.contracts[g.contract_id]??=zero(),g);r.chargeRows.push(...g.charges);r.paymentRows.push(...g.payments);if(op)r.openingRows.push(op);
     }
     return {period,cutoff,total,products,clients:[...rows.values()],issues};
   }
@@ -171,7 +176,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     }
     function tabs(){
       actions.replaceChildren();
-      const list=route==='v4-overview'?cockpitTabs:route==='finance'?[['register','Реестры начислений'],['minimum','Минимальные начисления'],['terms','Тарифы'],['debt','Дебиторская задолженность'],['receipts','Поступления'],['bulkreceipts','Массовый учёт оплат'],['ledger','История начислений'],['receiptstats','Аналитика поступлений']]:[];
+      const list=route==='v4-overview'?cockpitTabs:route==='finance'?[['register','Реестры начислений'],['minimum','Минимальные начисления'],['terms','Тарифы'],['debt','Дебиторская задолженность'],['opening','Начальные остатки'],['receipts','Поступления'],['bulkreceipts','Массовый учёт оплат'],['ledger','История начислений'],['receiptstats','Аналитика поступлений']]:[];
       const nav=['v4-overview','finance'].includes(route)?el('div',undefined,'sales-v4-cockpit-tabs sales-v5-tabs'):actions;
       if(nav!==actions){nav.setAttribute('role','group');nav.setAttribute('aria-label',route==='finance'?'Разделы финансов':'Разделы пульта руководителя');actions.append(nav)}
       for(const [id,title] of list){
@@ -179,14 +184,14 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       }
       const tools=el('div',undefined,'sales-v5-toolbar');const reload=button('Обновить',run(refresh));reload.classList.add('sales-v4-cockpit-refresh');tools.append(reload);if(route==='v4-overview'){const access=button('Управление доступами',()=>{if(authorized()&&typeof openAccess==='function')openAccess()});tools.append(access)}actions.append(tools)
     }
-    function render(){if(!active())return;section.dataset.view=view;tabs();content.replaceChildren();if(route==='finance'){const legacy={receipts:'payments',ledger:'charges',receiptstats:'summary'}[view];host.toggleAttribute('data-v4-billing-only',!legacy);if(legacy){window.salesFinanceSelectTab?.(legacy);return;}}if(!data){const loading=el('div',undefined,'sales-v5-skeleton');loading.setAttribute('aria-label','Загрузка данных');for(let i=0;i<4;i++)loading.append(el('div'));content.append(loading,el('p','Если данные не загрузились, нажмите «Обновить».','sales-v4-muted'));return}if(view==='overview')renderOverview();else if(view==='annual')renderAnnualPlan();else if(view==='money')renderFinanceDashboard(true,'summary');else if(view==='clientmoney')renderFinanceDashboard(true,'clients');else if(view==='coverage')renderCoverage();else if(view==='register')renderProductReport();else if(view==='bulkreceipts')renderBulkReceipts();else if(view==='minimum')renderRegister();else if(view==='terms')renderTerms();else if(view==='debt')renderDebt();else if(view==='clients')renderClients();else if(view==='audit')renderAudit();else renderProducts();}
+    function render(){if(!active())return;section.dataset.view=view;tabs();content.replaceChildren();if(route==='finance'){const legacy={receipts:'payments',ledger:'charges',receiptstats:'summary'}[view];host.toggleAttribute('data-v4-billing-only',!legacy);if(legacy){window.salesFinanceSelectTab?.(legacy);return;}}if(!data){const loading=el('div',undefined,'sales-v5-skeleton');loading.setAttribute('aria-label','Загрузка данных');for(let i=0;i<4;i++)loading.append(el('div'));content.append(loading,el('p','Если данные не загрузились, нажмите «Обновить».','sales-v4-muted'));return}if(view==='overview')renderOverview();else if(view==='annual')renderAnnualPlan();else if(view==='money')renderFinanceDashboard(true,'summary');else if(view==='clientmoney')renderFinanceDashboard(true,'clients');else if(view==='coverage')renderCoverage();else if(view==='register')renderProductReport();else if(view==='bulkreceipts')renderBulkReceipts();else if(view==='minimum')renderRegister();else if(view==='terms')renderTerms();else if(view==='debt')renderDebt();else if(view==='opening')renderOpeningBalances();else if(view==='clients')renderClients();else if(view==='audit')renderAudit();else renderProducts();}
     function table(headers,rows){const wrap=el('div',undefined,'sales-v4-scroll');wrap.tabIndex=0;wrap.setAttribute('aria-label','Таблица: '+headers.slice(0,3).join(', '));const t=el('table');const head=el('thead'),hr=el('tr'),body=el('tbody');const numeric=h=>/сумма|начислен|получено|поступило|остаток|просрочено|задолженность|без ндс|^ндс$|итого|^факт$|^цель$|выполнение|отклонение|накопительно|подключено|не предложен|в работе|не проверено/i.test(h)&&!/карточка|статус|период|срок|дата/i.test(h);let order=-1,dir=1;const cells=[];function value(td){const s=td.textContent.trim();if(/^[+−-]?[\d\s\u00a0\u202f]+(?:[,.]\d+)?\s*(?:₽|%)?$/.test(s))return Number(s.replace(/[\s\u00a0\u202f₽%]/g,'').replace(',','.').replace('−','-'));return s}for(const [i,h] of headers.entries()){const th=el('th');th.scope='col';if(numeric(h))th.classList.add('sales-v5-num');if(!h||/карточка|действия|редактирование/i.test(h)){th.textContent=h}else{const b=button(h,()=>{dir=order===i?-dir:1;order=i;for(const c of cells)c.removeAttribute('aria-sort');th.setAttribute('aria-sort',dir===1?'ascending':'descending');const items=[...body.rows];items.sort((a,b)=>{const x=value(a.cells[i]),y=value(b.cells[i]);return dir*(typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y),'ru',{numeric:true}))});body.append(...items)});b.className='sales-v5-sort';b.setAttribute('aria-label','Сортировать: '+h);th.append(b)}cells.push(th);hr.append(th)}head.append(hr);t.append(head);for(const row of rows){const tr=el('tr');for(const [i,x] of row.entries()){const td=el('td');if(numeric(headers[i]||''))td.classList.add('sales-v5-num');if(x instanceof Node)td.append(x);else td.textContent=x??'';tr.append(td)}body.append(tr)}t.append(body);wrap.append(t);if(/лагерь|клиент/i.test(headers[0]))wrap.classList.add('sales-v5-sticky-name');if(!rows.length){const empty=el('p','Нет записей','sales-v5-empty');wrap.append(empty)}return wrap;}
     const name=id=>data.clients.find(x=>x.id===id)?.client_name||'Неизвестный лагерь';
     const todayMsk=()=>new Date(Date.now()+3*3600000).toISOString().slice(0,10);
     let financeData=null,financePending=null,financePeriod=todayMsk().slice(0,7);
     function loadFinance(){
       if(financeData)return Promise.resolve(financeData);
-      if(!financePending)financePending=Promise.all([all('sales_finance_charges','id,contract_id,month,product_type,amount,due_date,note'),all('salary_payments','id,contract_id,client_id,payment_date,product_type,amount,status,event_type,comment')]).then(([charges,payments])=>financeData={charges,payments}).finally(()=>financePending=null);
+      if(!financePending)financePending=Promise.all([all('sales_finance_charges','id,contract_id,month,product_type,amount,due_date,note'),all('salary_payments','id,contract_id,client_id,payment_date,product_type,amount,status,event_type,comment'),all('sales_v4_opening_balances','id,contract_id,product_type,as_of,amount,due_date,note')]).then(([charges,payments,openingBalances])=>financeData={charges,payments,openingBalances}).finally(()=>financePending=null);
       return financePending;
     }
     function snapshot(period=financePeriod){return core.financeSnapshot({...data,...financeData,asOf:todayMsk(),period})}
@@ -195,18 +200,19 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     }
     function progressMetric(title,actual,target){const b=el('div',undefined,'sales-v5-progress');const top=el('div',undefined,'sales-v5-progress-head');top.append(el('span',title),el('strong',target>0?Math.round(actual/target*100)+'%':'—'));const bar=el('div',undefined,'sales-v5-track');bar.setAttribute('role','progressbar');bar.setAttribute('aria-label',title);bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(target>0?Math.min(100,Math.round(actual/target*100)):0));const fill=el('div');fill.style.width=(target>0?Math.min(100,actual/target*100):0)+'%';bar.append(fill);b.append(top,bar,el('small',target>0?actual+' из '+target+' · осталось '+Math.max(0,target-actual):'Факт: '+actual+' · цель не задана'));return b;}
     function receiptTrend(s){const box=el('div',undefined,'sales-v5-trend');const buckets=[];const [y,m]=s.period.split('-').map(Number);for(let i=5;i>=0;i--){const d=new Date(Date.UTC(y,m-1-i,1));buckets.push({month:d.toISOString().slice(0,7),label:new Intl.DateTimeFormat('ru-RU',{month:'short',timeZone:'UTC'}).format(d).replace('.',''),value:0})}for(const c of s.clients)for(const p of c.paymentRows){const v=buckets.find(b=>b.month===p.payment_date.slice(0,7));if(v)v.value+=p.cents}const max=Math.max(1,...buckets.map(b=>b.value));box.append(el('span','Поступления · последние 6 месяцев','sales-v5-trend-title'));const bars=el('div',undefined,'sales-v5-trend-bars');bars.setAttribute('role','img');bars.setAttribute('aria-label',buckets.map(b=>b.month+': '+rub(b.value)).join('; '));for(const b of buckets){const item=el('div',undefined,'sales-v5-trend-item');item.title=b.month+' · '+rub(b.value);const track=el('div',undefined,'sales-v5-trend-track');const fill=el('div');fill.style.height=(b.value>0?Math.max(4,b.value/max*100):0)+'%';track.append(fill);item.append(track,el('small',b.label));bars.append(item)}box.append(bars);return box;}
-    function financeNotice(){return el('p','Расчёт по внесённым данным, не бухгалтерская сверка. Платежи распределяются по договору и продукту FIFO с месяца первого зарегистрированного начисления; более ранние и несопоставленные суммы показаны отдельно. НДС — в том виде, в котором суммы внесены в базу. Отсутствие начислений не подтверждает отсутствие долга.','sales-v4-fin-notice')}
+    function financeNotice(){return el('p','Расчёт по внесённым данным, не бухгалтерская сверка. Если есть сверенный остаток на конец месяца, он заменяет расчётную задолженность до этой даты; последующие оплаты гасят его, затем новые начисления. Без остатка действует прежнее распределение FIFO. Начальные остатки не входят в оборот. НДС — в том виде, в котором суммы внесены в базу. Отсутствие начислений не подтверждает отсутствие долга.','sales-v4-fin-notice')}
     function showClientFinance(id,trigger){
       if(!active()||!financeData)return;const snap=snapshot(),r=snap.clients.find(x=>x.client_id===id);if(!r||content.querySelector('.sales-v4-client-dialog'))return;
       const dialog=el('dialog',undefined,'sales-v4-client-dialog sales-v5-drawer');dialog.setAttribute('aria-labelledby','salesV4ClientFinanceTitle');
       const head=el('div',undefined,'sales-v4-dialog-head');const title=el('h3',r.client_name);title.id='salesV4ClientFinanceTitle';const close=button('×',()=>dialog.close());close.className='sales-v4-dialog-close';close.setAttribute('aria-label','Закрыть');head.append(title,close);dialog.append(head,el('p','Финансовая карточка · '+snap.period+' · на '+snap.cutoff,'sales-v4-muted'));
-      dialog.append(metricGrid([['Принёс за всё время',rub(r.received),'Подтверждённые поступления','positive'],['Поступило за месяц',rub(r.periodReceived),'Все продукты','positive'],['Начислено всего',rub(r.charged),r.chargeCount+' записей'],['Расчётный остаток',rub(r.debt),r.chargeCount?'По внесённым начислениям':'Нет зарегистрированных начислений'],['Просрочено',rub(r.overdue),'По указанным срокам','danger'],['Не распределено',rub(r.unallocated),'Ранние / без подходящих начислений']]));
+      dialog.append(metricGrid([['Принёс за всё время',rub(r.received),'Подтверждённые поступления','positive'],['Поступило за месяц',rub(r.periodReceived),'Все продукты','positive'],['Начислено всего',rub(r.charged),r.chargeCount+' записей'],['Расчётный остаток',rub(r.debt),r.openingCount?'С учётом начального остатка':r.chargeCount?'По внесённым начислениям':'Нет зарегистрированных начислений'],['Просрочено',rub(r.overdue),'По указанным срокам','danger'],['Не распределено',rub(r.unallocated),'Ранние / без подходящих начислений']]));
       dialog.append(financeNotice(),el('h3','Деньги по продуктам'),table(['Продукт','За месяц','Получено всего','Начислено всего','Остаток','Просрочено','Не распределено'],Object.entries(r.products).map(([p,v])=>[labels[p]||p,rub(v.periodReceived),rub(v.received),rub(v.charged),rub(v.debt),rub(v.overdue),rub(v.unallocated)])));
       dialog.append(el('h3','Договоры'),table(['Договор','Статус','Получено','Начислено','Остаток','Просрочено'],data.contracts.filter(c=>c.client_id===id).map(c=>{const v=r.contracts[c.id];return [c.contract_number||'Без номера',c.status,rub(v?.received||0),rub(v?.charged||0),rub(v?.debt||0),rub(v?.overdue||0)]})));
       const monthly=new Map();for(const p of r.paymentRows){const m=p.payment_date.slice(0,7);const v=monthly.get(m)||{received:0,charged:0};v.received+=p.cents;monthly.set(m,v)}for(const c of r.chargeRows){const m=c.month.slice(0,7);const v=monthly.get(m)||{received:0,charged:0};v.charged+=c.cents;monthly.set(m,v)}
       dialog.append(el('h3','Динамика по месяцам'),table(['Месяц','Получено','Начислено'],[...monthly].sort((a,b)=>b[0].localeCompare(a[0])).map(([m,v])=>[m,rub(v.received),rub(v.charged)])));
       const contractNo=id=>data.contracts.find(c=>c.id===id)?.contract_number||'—';
-      dialog.append(el('h3','История поступлений'),table(['Дата','Договор','Продукт','Сумма','Комментарий'],r.paymentRows.slice().sort((a,b)=>b.payment_date.localeCompare(a.payment_date)).map(p=>[p.payment_date,contractNo(p.contract_id),labels[p.product_type]||p.product_type,rub(p.cents),p.comment||'—'])),el('h3','История начислений'),table(['Месяц','Договор','Продукт','Начислено','Остаток','Срок','Комментарий'],r.chargeRows.slice().sort((a,b)=>b.month.localeCompare(a.month)).map(c=>[c.month,contractNo(c.contract_id),labels[c.product_type]||c.product_type,rub(c.cents),rub(c.remaining),c.due_date||'—',c.note||'—'])));
+      dialog.append(el('h3','История поступлений'),table(['Дата','Договор','Продукт','Сумма','Комментарий'],r.paymentRows.slice().sort((a,b)=>b.payment_date.localeCompare(a.payment_date)).map(p=>[p.payment_date,contractNo(p.contract_id),labels[p.product_type]||p.product_type,rub(p.cents),p.comment||'—'])),el('h3','История начислений'),table(['Месяц','Договор','Продукт','Начислено','Остаток','Срок','Комментарий'],r.chargeRows.slice().sort((a,b)=>b.month.localeCompare(a.month)).map(c=>[c.month,contractNo(c.contract_id),labels[c.product_type]||c.product_type,rub(c.cents),c.reconciled?'Учтено в сверке':rub(c.remaining),c.due_date||'—',c.note||'—'])));
+      if(r.openingRows.length)dialog.append(el('h3','Начальные остатки'),table(['Дата сверки','Договор','Продукт','Введено','Осталось','Срок','Основание'],r.openingRows.map(o=>[o.as_of,contractNo(o.contract_id),labels[o.product_type]||o.product_type,rub(o.cents),rub(o.remaining),o.due_date||'—',o.note])));
       dialog.addEventListener('close',()=>{dialog.remove();if(active()&&trigger?.isConnected)trigger.focus({preventScroll:true})});content.append(dialog);dialog.showModal();close.focus();
     }
     function renderFinanceDashboard(summaryOnly=false,display='both',initialMode=null){
@@ -220,7 +226,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
         const dataArea=el('div'),listing=el('div');if(display==='summary'){search.closest('label').hidden=true;mode.closest('label').hidden=true;sort.closest('label').hidden=true;}host.append(el('h3',display==='clients'?'Финансы по клиентам':'Финансовая картина'),controls);if(display!=='clients'||initialMode==='debt')host.append(dataArea);if(display!=='summary')host.append(listing);host.append(financeNotice());
         function drawRows(s){
           const rows=s.clients.filter(r=>r.client_name.toLocaleLowerCase('ru').includes(search.value.toLocaleLowerCase('ru'))&&(mode.value==='all'||mode.value==='debt'&&r.debt>0||mode.value==='overdue'&&r.overdue>0||mode.value==='received'&&r.received>0||mode.value==='missing'&&!r.chargeCount)).sort((a,b)=>sort.value==='name'?a.client_name.localeCompare(b.client_name,'ru'):b[sort.value]-a[sort.value]||a.client_name.localeCompare(b.client_name,'ru'));
-          const debtMode=['debt','overdue'].includes(mode.value);listing.replaceChildren(el('h3',(debtMode?'Должники':'Финансы по клиентам')+' · '+rows.length),table(debtMode?['Лагерь','Задолженность','Просрочено','Срок старейшего неоплаченного','Начислено всего','Получено всего','Карточка']:['Лагерь','Получено за месяц','Получено всего','Начислено всего','Расчётный остаток','Просрочено','Карточка'],rows.map(r=>{const b=button('Карточка',()=>showClientFinance(r.client_id,b));b.classList.add('sales-v4-card-link');const n=button(r.client_name,()=>showClientFinance(r.client_id,n));const oldest=r.chargeRows.filter(c=>c.remaining>0&&c.due_date).map(c=>c.due_date).sort()[0]||'—';return debtMode?[n,rub(r.debt),rub(r.overdue),oldest,rub(r.charged),rub(r.received),b]:[n,rub(r.periodReceived),rub(r.received),rub(r.charged),r.chargeCount?rub(r.debt):'Нет начислений',r.chargeCount?rub(r.overdue):'—',b]})));if(!rows.length)listing.append(el('p','Нет клиентов по выбранному фильтру. Отсутствие начислений не подтверждает отсутствие задолженности.','sales-v4-muted'));
+          const debtMode=['debt','overdue'].includes(mode.value);listing.replaceChildren(el('h3',(debtMode?'Должники':'Финансы по клиентам')+' · '+rows.length),table(debtMode?['Лагерь','Задолженность','Просрочено','Срок старейшего неоплаченного','Начислено всего','Получено всего','Карточка']:['Лагерь','Получено за месяц','Получено всего','Начислено всего','Расчётный остаток','Просрочено','Карточка'],rows.map(r=>{const b=button('Карточка',()=>showClientFinance(r.client_id,b));b.classList.add('sales-v4-card-link');const n=button(r.client_name,()=>showClientFinance(r.client_id,n));const oldest=[...r.chargeRows,...r.openingRows].filter(c=>c.remaining>0&&c.due_date).map(c=>c.due_date).sort()[0]||'—';return debtMode?[n,rub(r.debt),rub(r.overdue),oldest,rub(r.charged),rub(r.received),b]:[n,rub(r.periodReceived),rub(r.received),rub(r.charged),(r.chargeCount||r.openingCount)?rub(r.debt):'Нет начислений',(r.chargeCount||r.openingCount)?rub(r.overdue):'—',b]})));if(!rows.length)listing.append(el('p','Нет клиентов по выбранному фильтру. Отсутствие начислений не подтверждает отсутствие задолженности.','sales-v4-muted'));
         }
         let s;
         function draw(){if(!period.value||period.value>todayMsk().slice(0,7))return;financePeriod=period.value;s=snapshot();const t=s.total;dataArea.replaceChildren(el('p','Данные на '+s.cutoff+' · '+t.paymentCount+' поступлений · '+t.chargeCount+' начислений'),metricGrid([
@@ -306,7 +312,68 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       const model=core.productMatrix(data.clients,data.contracts,data.products,data.overrides).filter(c=>c.active);
       content.append(el('h3','Продуктовый охват'),table(['Продукт','Подключено','Не предложен','В работе','Не проверено'],core.productCodes.filter(p=>p!=='acquiring').map(p=>[labels[p],model.filter(c=>c.products[p]==='connected').length,model.filter(c=>c.products[p]==='not_offered').length,model.filter(c=>['offered','connecting'].includes(c.products[p])).length,model.filter(c=>c.products[p]==='unknown').length])),button('Открыть продуктовую матрицу',()=>window.v13Go('v4-products')));
     }
-    function renderDebt(){renderFinanceDashboard(false,'clients','debt');}
+    function renderDebt(){const b=button('Ввод начальных остатков',()=>{view='opening';render()});content.append(b);renderFinanceDashboard(false,'clients','debt');}
+    function renderOpeningBalances(){
+      const host=el('section',undefined,'sales-v4-wide-report');content.append(host);
+      const headers=['ID договора','ID лагеря','Лагерь','Номер договора','Продукт','Дата сверки','Остаток долга, ₽','Срок оплаты','Основание сверки'];
+      let pending=null,preview=null;
+      host.append(el('h3','Ввод начальных остатков дебиторки'),el('p','Внесите остаток по акту сверки на последний день прошедшего месяца, включая все начисления и оплаты до этой даты. Это не новое начисление и не дополнительная выручка. Только один итоговый остаток на договор и продукт; 0 означает долг погашен. Переплаты и смешанные сроки оплаты требуют отдельной сверки.','sales-v4-fin-notice'));
+      const actions=el('div',undefined,'sales-v4-actions'),results=el('div'),history=el('div');host.append(actions,results,history);
+      const textCell=(sheet,r,c,v)=>{sheet[XLSX.utils.encode_cell({r,c})]={t:'s',v:String(v??''),z:'@'}};
+      const dt=field(actions,'Дата сверки (конец месяца)',input('date',new Date(Date.UTC(Number(todayMsk().slice(0,4)),Number(todayMsk().slice(5,7))-1,0)).toISOString().slice(0,10)));
+      dt.max=todayMsk();
+      function parseDate(v,optional=false){
+        if(optional&&(v==null||String(v).trim()===''))return null;
+        if(typeof v==='number'){const d=XLSX.SSF.parse_date_code(v);if(!d)throw Error('Неверная дата');v=[d.y,String(d.m).padStart(2,'0'),String(d.d).padStart(2,'0')].join('-')}
+        let s=String(v??'').trim();const m=s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);if(m)s=[m[3],m[2].padStart(2,'0'),m[1].padStart(2,'0')].join('-');
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||!Number.isFinite(Date.parse(s))||new Date(s).toISOString().slice(0,10)!==s)throw Error('Неверная дата');return s;
+      }
+      function exportFile(){
+        const day=parseDate(dt.value);if(day>=todayMsk()||new Date(Date.parse(day)+86400000).getUTCDate()!==1)throw Error('Выберите последний день прошедшего месяца');
+        const rows=[];
+        for(const c of data.contracts.slice().sort((a,b)=>name(a.client_id).localeCompare(name(b.client_id),'ru'))){
+          const cl=data.clients.find(x=>x.id===c.client_id);if(!cl||c.signed_date&&c.signed_date>day)continue;
+          for(const p of core.productCodes)rows.push([c.id,c.client_id,cl.client_name,c.contract_number||'',p,day,null,null,null]);
+        }
+        const wb=XLSX.utils.book_new(),sh=XLSX.utils.aoa_to_sheet([headers,...rows]);
+        rows.forEach((r,i)=>{for(const col of [0,1,2,3,4,5,7,8])textCell(sh,i+1,col,r[col])});
+        sh['!cols']=[{wch:38},{wch:38},{wch:42},{wch:23},{wch:23},{wch:17},{wch:20},{wch:17},{wch:50}];
+        sh['!autofilter']={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:rows.length,c:headers.length-1}})};
+        XLSX.utils.book_append_sheet(wb,sh,'Начальные остатки');
+        XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Инструкция'],['Дата сверки — конец прошедшего месяца. В сумму входят все долги с учётом всех оплат до этой даты.'],['Заполняйте только итоговый остаток по договору и продукту в той же денежной базе, что используется для его начислений и оплат.'],['Пустая сумма — не менять; 0 — подтвердить отсутствие долга.'],['Укажите срок оплаты, если он известен, и обязательное основание (акт сверки / подтверждённый реестр).'],['Если сроки разные, агрегированный срок не отражает разбивку просрочки; используйте точные старые начисления для такой детализации.'],['Новые оплаты после даты сверки гасят остаток. Старые оплаты не вычитаются повторно.'],['Старые начисления и поступления остаются в истории и обороте.'],['Не меняйте ID договора, ID лагеря, название, номер и код продукта.'],['Не используйте формулы. Один остаток на договор и продукт.'],['Сначала предпросмотр, затем подтверждение.'],...core.productCodes.map(p=>[p,labels[p]])]),'Инструкция');
+        XLSX.writeFile(wb,'CampBox_Начальные_остатки_'+day+'.xlsx');
+      }
+      function parse(wb){
+        const sh=wb.Sheets['Начальные остатки'];if(!sh)throw Error('Нет листа Начальные остатки');
+        const range=XLSX.utils.decode_range(sh['!ref']||'A1');if(range.e.r>10000||range.e.c>20)throw Error('Слишком большой лист');
+        const lines=XLSX.utils.sheet_to_json(sh,{header:1,raw:true,defval:null,blankrows:true});if(!lines.length||headers.some((h,i)=>lines[0][i]!==h))throw Error('Скачайте актуальный шаблон остатков');
+        const rows=[],errors=[];const blank=v=>v==null||String(v).trim()==='';
+        for(let i=1;i<lines.length;i++){const a=lines[i];if(a.slice(6,9).every(blank))continue;
+          try{
+            for(let col=0;col<9;col++)if(sh[XLSX.utils.encode_cell({r:i,c:col})]?.f)throw Error('Формулы не допускаются');
+            const cents=Math.round(Number(a[6])*100);if(typeof a[6]!=='number'||!Number.isSafeInteger(cents)||cents<0||cents>99999999999999||Math.abs(a[6]-cents/100)>1e-7)throw Error('Остаток должен быть числом от нуля');
+            rows.push({row:i+1,contract_id:String(a[0]??''),client_id:String(a[1]??''),client_name:String(a[2]??''),contract_number:String(a[3]??''),product_type:String(a[4]??''),as_of:parseDate(a[5]),cents,due_date:parseDate(a[7],true),note:String(a[8]??'').trim()});
+          }catch(e){errors.push({row:i+1,client_name:String(a[2]??''),product_type:String(a[4]??''),status:'blocked',reason:e.message})}
+        }
+        if(rows.length>2000)throw Error('Не более 2000 заполненных строк');return {rows,errors};
+      }
+      const download=button('Скачать шаблон остатков',()=>{try{exportFile()}catch(e){showError(e)}});const file=field(actions,'Загрузить остатки Excel',input('file'));file.accept='.xlsx';actions.append(download);
+      async function drawHistory(){await loadFinance();if(!active()||!host.isConnected)return;const s=snapshot(todayMsk().slice(0,7));const rows=s.clients.flatMap(c=>c.openingRows.map(o=>[c.client_name,labels[o.product_type],o.as_of,rub(o.cents),rub(o.remaining),o.due_date||'—',o.note]));history.replaceChildren(el('h3','Действующие сверенные остатки · '+rows.length),table(['Лагерь','Продукт','Дата сверки','Введено','Осталось','Срок','Основание'],rows));}
+      function display(doc,errors,rows){
+        results.replaceChildren();const bad=[...errors,...doc.rows.filter(r=>r.status==='blocked')],good=doc.rows.filter(r=>r.status==='ready');
+        results.append(el('h3','Проверка: '+good.length+' к записи · '+bad.length+' пропущено'),el('p','Итого вводимых сверенных остатков: '+rub(doc.total_cents||0)+' (не прибавляется к прежней дебиторке)'));
+        if(bad.length)results.append(table(['Строка','Лагерь','Продукт','Причина'],bad.map(r=>[String(r.row),r.client_name,labels[r.product_type]||r.product_type,r.reason])));
+        if(!good.length)return;
+        const apply=button('Подтвердить начальные остатки',run(async()=>{
+          if(pending!==rows||preview!==doc)throw Error('Проверка устарела');
+          if(!window.confirm('Сохранить '+good.length+' сверенных остатков? Они заменят расчётный долг на дату сверки. '+bad.length+' проблемных строк не будут записаны.'))return;
+          apply.disabled=true;file.disabled=true;
+          try{const saved=await request(sb.rpc('sales_v4_import_opening_balances',{p_rows:rows,p_commit:true,p_version:doc.version}));if(!active()||!host.isConnected)return;pending=null;preview=null;financeData=null;results.replaceChildren(el('h3','Сохранено остатков: '+saved.saved),el('p','Пропущено: '+bad.length));if(bad.length)results.append(table(['Строка','Лагерь','Причина'],bad.map(r=>[String(r.row),r.client_name,r.reason])));await drawHistory();}finally{apply.disabled=false;file.disabled=false}
+        }));results.append(apply,table(['Строка','Лагерь','Продукт','Дата сверки','Было (сверка)','Новый остаток','Начислено до даты','Получено до даты','Срок'],good.map(r=>[String(r.row),r.client_name,labels[r.product_type],r.as_of,r.old_cents==null?'Нет сверки':rub(r.old_cents),rub(r.cents),rub(Math.round(Number(r.covered_charges)*100)),rub(Math.round(Number(r.covered_payments)*100)),r.due_date||'—'])));
+      }
+      file.onchange=run(async()=>{const f=file.files?.[0];if(!f)return;pending=null;preview=null;results.replaceChildren();if(f.size>10*1024*1024)throw Error('Файл больше 10 МБ');const {rows,errors}=parse(XLSX.read(await f.arrayBuffer(),{type:'array',cellFormula:true}));if(!rows.length){display({rows:[],total_cents:0},errors,rows);if(!errors.length)results.append(el('p','Нет заполненных остатков'));return}const doc=await request(sb.rpc('sales_v4_import_opening_balances',{p_rows:rows,p_commit:false}));if(!active()||!host.isConnected||file.files?.[0]!==f)return;pending=rows;preview=doc;display(doc,errors,rows);});
+      drawHistory().catch(showError);
+    }
     function renderBulkReceipts(){
       const host=el('section',undefined,'sales-v4-wide-report');content.append(host);
       const products=['campbox','order_management','comfort_booking','maps','site','site_support'];
@@ -539,7 +606,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     function renderAudit(){
       const body=el('div');content.append(body);
       const actor=id=>!id?'Система':(typeof profiles!=='undefined'&&Array.isArray(profiles)?profiles.find(p=>p.id===id)?.full_name:null)||id;
-      const entity={sales_v4_billing_terms:'Тариф',sales_v4_client_crm:'CRM-ссылки',sales_v4_product_status:'Продукт',sales_finance_charges:'Начисление',sales_v4_management_plans:'План / цель',product_report:'Импорт Excel',contract_number_excel:'Номер договора (Excel)',bulk_receipts:'Массовый учёт оплат'};
+      const entity={sales_v4_billing_terms:'Тариф',sales_v4_client_crm:'CRM-ссылки',sales_v4_product_status:'Продукт',sales_finance_charges:'Начисление',sales_v4_management_plans:'План / цель',product_report:'Импорт Excel',contract_number_excel:'Номер договора (Excel)',bulk_receipts:'Массовый учёт оплат',opening_balances:'Начальные остатки'};
       const timestamp=v=>v?new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}):'—';
       (async()=>{try{const [events,revisions,closedMonths]=await Promise.all([
         request(sb.from('sales_v4_audit').select('id,entity,action,old_data,new_data,actor_id,created_at').order('id',{ascending:false}).range(0,199)),
