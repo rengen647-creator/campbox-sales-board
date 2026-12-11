@@ -171,7 +171,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     }
     function tabs(){
       actions.replaceChildren();
-      const list=route==='v4-overview'?cockpitTabs:route==='finance'?[['register','Реестры начислений'],['minimum','Минимальные начисления'],['terms','Тарифы'],['debt','Дебиторская задолженность'],['receipts','Поступления'],['ledger','История начислений'],['receiptstats','Аналитика поступлений']]:[];
+      const list=route==='v4-overview'?cockpitTabs:route==='finance'?[['register','Реестры начислений'],['minimum','Минимальные начисления'],['terms','Тарифы'],['debt','Дебиторская задолженность'],['receipts','Поступления'],['bulkreceipts','Массовый учёт оплат'],['ledger','История начислений'],['receiptstats','Аналитика поступлений']]:[];
       const nav=['v4-overview','finance'].includes(route)?el('div',undefined,'sales-v4-cockpit-tabs sales-v5-tabs'):actions;
       if(nav!==actions){nav.setAttribute('role','group');nav.setAttribute('aria-label',route==='finance'?'Разделы финансов':'Разделы пульта руководителя');actions.append(nav)}
       for(const [id,title] of list){
@@ -179,7 +179,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       }
       const tools=el('div',undefined,'sales-v5-toolbar');const reload=button('Обновить',run(refresh));reload.classList.add('sales-v4-cockpit-refresh');tools.append(reload);if(route==='v4-overview'){const access=button('Управление доступами',()=>{if(authorized()&&typeof openAccess==='function')openAccess()});tools.append(access)}actions.append(tools)
     }
-    function render(){if(!active())return;section.dataset.view=view;tabs();content.replaceChildren();if(route==='finance'){const legacy={receipts:'payments',ledger:'charges',receiptstats:'summary'}[view];host.toggleAttribute('data-v4-billing-only',!legacy);if(legacy){window.salesFinanceSelectTab?.(legacy);return;}}if(!data){const loading=el('div',undefined,'sales-v5-skeleton');loading.setAttribute('aria-label','Загрузка данных');for(let i=0;i<4;i++)loading.append(el('div'));content.append(loading,el('p','Если данные не загрузились, нажмите «Обновить».','sales-v4-muted'));return}if(view==='overview')renderOverview();else if(view==='annual')renderAnnualPlan();else if(view==='money')renderFinanceDashboard(true,'summary');else if(view==='clientmoney')renderFinanceDashboard(true,'clients');else if(view==='coverage')renderCoverage();else if(view==='register')renderProductReport();else if(view==='minimum')renderRegister();else if(view==='terms')renderTerms();else if(view==='debt')renderDebt();else if(view==='clients')renderClients();else if(view==='audit')renderAudit();else renderProducts();}
+    function render(){if(!active())return;section.dataset.view=view;tabs();content.replaceChildren();if(route==='finance'){const legacy={receipts:'payments',ledger:'charges',receiptstats:'summary'}[view];host.toggleAttribute('data-v4-billing-only',!legacy);if(legacy){window.salesFinanceSelectTab?.(legacy);return;}}if(!data){const loading=el('div',undefined,'sales-v5-skeleton');loading.setAttribute('aria-label','Загрузка данных');for(let i=0;i<4;i++)loading.append(el('div'));content.append(loading,el('p','Если данные не загрузились, нажмите «Обновить».','sales-v4-muted'));return}if(view==='overview')renderOverview();else if(view==='annual')renderAnnualPlan();else if(view==='money')renderFinanceDashboard(true,'summary');else if(view==='clientmoney')renderFinanceDashboard(true,'clients');else if(view==='coverage')renderCoverage();else if(view==='register')renderProductReport();else if(view==='bulkreceipts')renderBulkReceipts();else if(view==='minimum')renderRegister();else if(view==='terms')renderTerms();else if(view==='debt')renderDebt();else if(view==='clients')renderClients();else if(view==='audit')renderAudit();else renderProducts();}
     function table(headers,rows){const wrap=el('div',undefined,'sales-v4-scroll');wrap.tabIndex=0;wrap.setAttribute('aria-label','Таблица: '+headers.slice(0,3).join(', '));const t=el('table');const head=el('thead'),hr=el('tr'),body=el('tbody');const numeric=h=>/сумма|начислен|получено|поступило|остаток|просрочено|задолженность|без ндс|^ндс$|итого|^факт$|^цель$|выполнение|отклонение|накопительно|подключено|не предложен|в работе|не проверено/i.test(h)&&!/карточка|статус|период|срок|дата/i.test(h);let order=-1,dir=1;const cells=[];function value(td){const s=td.textContent.trim();if(/^[+−-]?[\d\s\u00a0\u202f]+(?:[,.]\d+)?\s*(?:₽|%)?$/.test(s))return Number(s.replace(/[\s\u00a0\u202f₽%]/g,'').replace(',','.').replace('−','-'));return s}for(const [i,h] of headers.entries()){const th=el('th');th.scope='col';if(numeric(h))th.classList.add('sales-v5-num');if(!h||/карточка|действия|редактирование/i.test(h)){th.textContent=h}else{const b=button(h,()=>{dir=order===i?-dir:1;order=i;for(const c of cells)c.removeAttribute('aria-sort');th.setAttribute('aria-sort',dir===1?'ascending':'descending');const items=[...body.rows];items.sort((a,b)=>{const x=value(a.cells[i]),y=value(b.cells[i]);return dir*(typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y),'ru',{numeric:true}))});body.append(...items)});b.className='sales-v5-sort';b.setAttribute('aria-label','Сортировать: '+h);th.append(b)}cells.push(th);hr.append(th)}head.append(hr);t.append(head);for(const row of rows){const tr=el('tr');for(const [i,x] of row.entries()){const td=el('td');if(numeric(headers[i]||''))td.classList.add('sales-v5-num');if(x instanceof Node)td.append(x);else td.textContent=x??'';tr.append(td)}body.append(tr)}t.append(body);wrap.append(t);if(/лагерь|клиент/i.test(headers[0]))wrap.classList.add('sales-v5-sticky-name');if(!rows.length){const empty=el('p','Нет записей','sales-v5-empty');wrap.append(empty)}return wrap;}
     const name=id=>data.clients.find(x=>x.id===id)?.client_name||'Неизвестный лагерь';
     const todayMsk=()=>new Date(Date.now()+3*3600000).toISOString().slice(0,10);
@@ -307,6 +307,66 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       content.append(el('h3','Продуктовый охват'),table(['Продукт','Подключено','Не предложен','В работе','Не проверено'],core.productCodes.filter(p=>p!=='acquiring').map(p=>[labels[p],model.filter(c=>c.products[p]==='connected').length,model.filter(c=>c.products[p]==='not_offered').length,model.filter(c=>['offered','connecting'].includes(c.products[p])).length,model.filter(c=>c.products[p]==='unknown').length])),button('Открыть продуктовую матрицу',()=>window.v13Go('v4-products')));
     }
     function renderDebt(){renderFinanceDashboard(false,'clients','debt');}
+    function renderBulkReceipts(){
+      const host=el('section',undefined,'sales-v4-wide-report');content.append(host);
+      const products=['campbox','order_management','comfort_booking','maps','site','site_support'];
+      const headers=['ID договора','ID лагеря','Лагерь','Номер договора','Продукт','Формат суммы','Дата оплаты','Сумма, ₽','Номер оплаты','ID платежа / банк','Комментарий'];
+      let pending=null,preview=null;
+      host.append(el('h3','Массовый учёт фактических оплат'),el('p','Скачайте шаблон → заполните дату и сумму только фактических оплат → загрузите → проверьте → подтвердите. Один платёж на строку. Не переносите дату в месяц начисления. Не заполняйте будущие оплаты. Запись влияет на финансы, дебиторку и мотивацию.','sales-v4-fin-notice'));
+      const actions=el('div',undefined,'sales-v4-actions'),results=el('div');host.append(actions,results);
+      const basis=p=>p==='campbox'?'С НДС':p==='site'||p==='site_support'?'Без НДС (текущие правила ЗП)':'Сумма учёта по текущим правилам ЗП';
+      const textCell=(sheet,r,c,v)=>{sheet[XLSX.utils.encode_cell({r,c})]={t:'s',v:String(v??''),z:'@'}};
+      function exportFile(){
+        const rows=[];
+        for(const c of data.contracts.filter(c=>c.status==='active'||c.status==='paused').sort((a,b)=>name(a.client_id).localeCompare(name(b.client_id),'ru'))){
+          const cl=data.clients.find(x=>x.id===c.client_id);if(!cl)continue;
+          for(const p of products)rows.push([c.id,c.client_id,cl.client_name,c.contract_number||'',p,basis(p),null,null,null,null,null]);
+        }
+        const wb=XLSX.utils.book_new(),sh=XLSX.utils.aoa_to_sheet([headers,...rows]);
+        rows.forEach((r,i)=>{for(const col of [0,1,2,3,4,5,6,9,10])textCell(sh,i+1,col,r[col])});
+        sh['!cols']=[{wch:38},{wch:38},{wch:42},{wch:23},{wch:23},{wch:39},{wch:17},{wch:18},{wch:16},{wch:30},{wch:45}];
+        sh['!autofilter']={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:rows.length,c:headers.length-1}})};
+        XLSX.utils.book_append_sheet(wb,sh,'Поступления');
+        XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Инструкция'],['Заполняйте только дату фактической оплаты и сумму. Пустые строки не импортируются.'],['Одна строка = один платёж. Для нескольких оплат скопируйте строку договора и продукта.'],['ID, название, номер договора и код продукта не меняйте.'],['Дата: ДД.ММ.ГГГГ или ГГГГ-ММ-ДД. Сумма положительная, без формул.'],['CampBox: сумма с НДС. Сайт и сопровождение: сумма без НДС по действующим правилам зарплаты. Остальные — действующая учётная сумма.'],['Для сайта / сопровождения укажите порядковый номер оплаты: первый счёт = 1.'],['ID платежа из банка желателен, особенно если в один день было несколько одинаковых сумм.'],['Сначала проверка, затем явное подтверждение. Проблемные строки не записываются.'],['Новые направления только при подтверждённом подключении и однозначном договоре.'],['Архивные договоры, запуск сайта и возвраты требуют отдельного учёта.'],...products.map(p=>[p,labels[p]])]),'Инструкция');
+        XLSX.writeFile(wb,'CampBox_Шаблон_поступлений.xlsx');
+      }
+      function parseDate(v){
+        if(typeof v==='number'){const d=XLSX.SSF.parse_date_code(v);if(!d)throw Error('Неверная дата');v=[d.y,String(d.m).padStart(2,'0'),String(d.d).padStart(2,'0')].join('-')}
+        let s=String(v??'').trim();const m=s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);if(m)s=[m[3],m[2].padStart(2,'0'),m[1].padStart(2,'0')].join('-');
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||!Number.isFinite(Date.parse(s))||new Date(s).toISOString().slice(0,10)!==s)throw Error('Неверная дата');
+        return s;
+      }
+      function parse(wb){
+        const sh=wb.Sheets['Поступления'];if(!sh)throw Error('Нет листа Поступления');
+        const range=XLSX.utils.decode_range(sh['!ref']||'A1');if(range.e.r>10000||range.e.c>20)throw Error('Слишком большой лист');
+        const lines=XLSX.utils.sheet_to_json(sh,{header:1,raw:true,defval:null,blankrows:true});if(!lines.length||headers.some((h,i)=>lines[0][i]!==h))throw Error('Скачайте актуальный шаблон поступлений');
+        const rows=[],errors=[];const blank=v=>v==null||String(v).trim()==='';
+        for(let i=1;i<lines.length;i++){const a=lines[i];if(a.slice(6,11).every(blank))continue;
+          try{
+            for(let col=0;col<11;col++)if(sh[XLSX.utils.encode_cell({r:i,c:col})]?.f)throw Error('Формулы не допускаются');
+            const cents=Math.round(Number(a[7])*100);if(typeof a[7]!=='number'||!Number.isSafeInteger(cents)||cents<=0||cents>99999999999999||Math.abs(a[7]-cents/100)>1e-7)throw Error('Сумма должна быть числом больше нуля');
+            const num=blank(a[8])?null:Number(a[8]);if(num!==null&&(!Number.isSafeInteger(num)||num<=0||num>1000000))throw Error('Некорректный номер оплаты');
+            rows.push({row:i+1,contract_id:String(a[0]??''),client_id:String(a[1]??''),client_name:String(a[2]??''),contract_number:String(a[3]??''),product_type:String(a[4]??''),payment_date:parseDate(a[6]),cents,payment_number:num,external_ref:blank(a[9])?null:String(a[9]),comment:blank(a[10])?'':String(a[10])});
+          }catch(e){errors.push({row:i+1,client_name:String(a[2]??''),product_type:String(a[4]??''),status:'blocked',reason:e.message})}
+        }
+        if(rows.length>2000)throw Error('Не более 2000 заполненных строк');
+        return {rows,errors};
+      }
+      const download=button('Скачать шаблон Excel',()=>{try{exportFile()}catch(e){showError(e)}});const file=field(actions,'Загрузить заполненный Excel',input('file'));file.accept='.xlsx';actions.prepend(download);
+      function display(doc,errors,rows){
+        results.replaceChildren();const bad=[...errors,...doc.rows.filter(r=>r.status==='blocked')],good=doc.rows.filter(r=>r.status==='ready');
+        results.append(el('h3','Проверка: '+good.length+' к записи · '+bad.length+' пропущено'),el('p','Сумма к записи: '+rub(doc.total_cents||0)+' · в действующем формате учёта'));
+        if(bad.length)results.append(el('p','Проблемные строки не будут записаны. Исправьте их в отдельной загрузке.','sales-v4-fin-notice'),table(['Строка','Лагерь','Продукт','Причина'],bad.map(r=>[String(r.row),r.client_name,labels[r.product_type]||r.product_type,r.reason])));
+        if(!good.length)return;
+        const bar=el('div',undefined,'sales-v4-actions');const apply=button('Подтвердить поступления',run(async()=>{
+          if(pending!==rows||preview!==doc)throw Error('Проверка устарела');
+          if(!window.confirm('Записать '+good.length+' фактических оплат на '+rub(doc.total_cents)+'? '+bad.length+' проблемных строк будут пропущены. Поступления влияют на мотивацию.'))return;
+          apply.disabled=true;file.disabled=true;
+          try{const saved=await request(sb.rpc('sales_v4_bulk_receipts',{p_rows:rows,p_commit:true,p_version:doc.version}));if(!active()||!host.isConnected)return;pending=null;preview=null;financeData=null;results.replaceChildren(el('h3','Сохранено поступлений: '+saved.saved),el('p','Сумма: '+rub(saved.total_cents)+' · пропущено: '+bad.length));if(bad.length)results.append(table(['Строка','Лагерь','Причина'],bad.map(r=>[String(r.row),r.client_name,r.reason])));old?.();}finally{apply.disabled=false;file.disabled=false}
+        }));bar.append(apply);results.append(bar,table(['Строка','Лагерь','Продукт','Дата оплаты','Сумма','Особенности'],good.map(r=>[String(r.row),r.client_name,labels[r.product_type],r.payment_date,rub(r.cents),r.new_product?'Будет привязано подтверждённое направление':r.first_payment_date?'Дата первой оплаты сохранится':'Будет установлена дата первой оплаты'])));
+      }
+      file.onchange=run(async()=>{const f=file.files?.[0];if(!f)return;pending=null;preview=null;results.replaceChildren();if(f.size>10*1024*1024)throw Error('Файл больше 10 МБ');const {rows,errors}=parse(XLSX.read(await f.arrayBuffer(),{type:'array',cellFormula:true}));if(!rows.length){display({rows:[],total_cents:0},errors,rows);if(!errors.length)results.append(el('p','Нет заполненных оплат'));return}const doc=await request(sb.rpc('sales_v4_bulk_receipts',{p_rows:rows,p_commit:false}));if(!active()||!host.isConnected||file.files?.[0]!==f)return;pending=rows;preview=doc;display(doc,errors,rows);});
+    }
     function renderProductReport(){
       const host=el('section',undefined,'sales-v4-wide-report');content.append(host);
       const products=core.productCodes;
@@ -479,7 +539,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     function renderAudit(){
       const body=el('div');content.append(body);
       const actor=id=>!id?'Система':(typeof profiles!=='undefined'&&Array.isArray(profiles)?profiles.find(p=>p.id===id)?.full_name:null)||id;
-      const entity={sales_v4_billing_terms:'Тариф',sales_v4_client_crm:'CRM-ссылки',sales_v4_product_status:'Продукт',sales_finance_charges:'Начисление',sales_v4_management_plans:'План / цель',product_report:'Импорт Excel',contract_number_excel:'Номер договора (Excel)'};
+      const entity={sales_v4_billing_terms:'Тариф',sales_v4_client_crm:'CRM-ссылки',sales_v4_product_status:'Продукт',sales_finance_charges:'Начисление',sales_v4_management_plans:'План / цель',product_report:'Импорт Excel',contract_number_excel:'Номер договора (Excel)',bulk_receipts:'Массовый учёт оплат'};
       const timestamp=v=>v?new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}):'—';
       (async()=>{try{const [events,revisions,closedMonths]=await Promise.all([
         request(sb.from('sales_v4_audit').select('id,entity,action,old_data,new_data,actor_id,created_at').order('id',{ascending:false}).range(0,199)),

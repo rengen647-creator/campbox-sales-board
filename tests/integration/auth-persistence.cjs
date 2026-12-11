@@ -22,6 +22,7 @@ async function poll(fn){for(let n=0;n<50;n++){if(await fn())return;await new Pro
  // Align old finance fixture with the live ledger's product dimension before applying V4.
  await db.query("alter table public.sales_finance_charges add column if not exists product_type text not null default 'campbox'; alter table public.sales_finance_charges drop constraint if exists sales_finance_charges_contract_id_month_key; create unique index if not exists sales_finance_charges_contract_month_product_uidx on public.sales_finance_charges(contract_id,month,product_type)");
  await db.query('alter table public.salary_contracts add column if not exists contract_number text');
+ await db.query('alter table public.salary_clients add column if not exists contract_number text');
  await db.query(fs.readFileSync('implementation/sales-v4/schema-staging.sql','utf8'));
  await db.query(fs.readFileSync('migrations/20261209_management_plans.sql','utf8'));
  await db.query(fs.readFileSync('migrations/20261210_full_financial_audit.sql','utf8'));
