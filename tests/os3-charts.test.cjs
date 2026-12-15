@@ -17,7 +17,10 @@ for(const [,src] of html.matchAll(/(?:src|href)="((?:\.\/)?(?:os3[^"?]*|ui-v13\.
 for(const [,script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(script);
 const base='a6bde851ce10d0bfd315036f00b22698fb62b45d';
 for(const name of ['supabase_setup.sql','salary_v1_migration.sql','salary_retention_v1_migration.sql']){
- assert.equal(fs.readFileSync(name,'utf8'),execFileSync('git',['show',base+':'+name],{encoding:'utf8'}),'Business source changed: '+name);
+ // Allow only the additive, fact-only daily requisites column in the setup schema.
+ const source=fs.readFileSync(name,'utf8');
+ const unchanged=name==='supabase_setup.sql'?source.replace('  requisites_fact integer not null default 0 check (requisites_fact >= 0),\n',''):source;
+ assert.equal(unchanged,execFileSync('git',['show',base+':'+name],{encoding:'utf8'}),'Business source changed: '+name);
 }
 // sales-coach.js and sales-report-v2.js intentionally changed to use signed contracts.
 assert.ok(fs.readFileSync('sales-coach.js','utf8').includes('coachSignedCount(userId)'));

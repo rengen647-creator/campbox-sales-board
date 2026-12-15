@@ -51,6 +51,7 @@ create table if not exists public.daily_sales (
   offers_fact integer not null default 0 check (offers_fact >= 0),
   follow_plan integer not null default 0 check (follow_plan >= 0),
   follow_fact integer not null default 0 check (follow_fact >= 0),
+  requisites_fact integer not null default 0 check (requisites_fact >= 0),
   connected_plan integer not null default 0 check (connected_plan >= 0),
   connected_fact integer not null default 0 check (connected_fact >= 0),
   comment text default '',

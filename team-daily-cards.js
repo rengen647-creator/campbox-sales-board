@@ -37,7 +37,10 @@
       '<header class="tdc-person-head"><div class="tdc-heading"><span class="tdc-kicker">РАБОЧИЙ РИТМ · '+esc(selectedDate)+'</span><h3>'+esc(pr.full_name||pr.email||'Сотрудник')+'</h3><p>Активность за день. План автоматически, факт заполняет менеджер.</p></div>'+
       '<div class="tdc-ring" style="--tdc-pct:'+cap(percent)+'"><div class="tdc-ring-core"><strong>'+percent+'%</strong><small>за день</small></div></div></header>'+
       '<div class="tdc-grid">'+activityKeys.map(function(k){return metricCard(r,k,auto,editable);}).join('')+'</div>'+
-      '<div class="tdc-results"><div class="tdc-result"><span class="tdc-result-label">Договоры на подписании</span>'+
+      '<div class="tdc-results"><div class="tdc-result"><span class="tdc-result-label">Получено реквизитов</span>'+
+      '<label class="tdc-connected"><span>Факт за день</span><input type="number" min="0" max="2147483647" step="1" inputmode="numeric" data-k="requisites_fact" aria-label="Получено реквизитов: факт" value="'+requisitesCount(r.requisites_fact)+'"'+(editable?'':' disabled')+'></label>'+
+      '<small>Не входит в % активности</small></div>'+
+      '<div class="tdc-result"><span class="tdc-result-label">Договоры на подписании</span>'+
       '<button type="button" class="tdc-link-action" data-tdc-contract><strong>'+cs.active+'</strong><span>На подписании</span></button>'+
       '<small>'+esc(contractCaption)+'</small></div>'+
       '<div class="tdc-result"><span class="tdc-result-label">Подключено лагерей</span>'+
@@ -54,9 +57,11 @@
     });
     var overall=ps.length?Math.round(ps.reduce(function(t,x){return t+x;},0)/ps.length):0;
     var done=rows.filter(function(r){return reflectionState(r.comment).state==='done';}).length;
+    var requisites=rows.reduce(function(t,r){return t+requisitesCount(r.requisites_fact);},0);
     var connected=rows.reduce(function(t,r){return t+num(r.connected_fact);},0);
     return '<div class="tdc-overview"><div><span>Активность '+(isManager()?'команды':'за день')+'</span><strong data-tdc-overall>'+overall+'%</strong></div>'+
       '<div><span>Итоги сотрудников</span><strong data-tdc-reflections>'+done+' / '+rows.length+'</strong></div>'+
+      '<div><span>Получено реквизитов</span><strong data-tdc-requisites>'+requisites+'</strong></div>'+
       '<div><span>Подключено за день</span><strong data-tdc-connected>'+connected+'</strong></div></div>';
   }
   function refreshOne(card,r){
@@ -73,6 +78,8 @@
       track.setAttribute('aria-valuenow',v);track.querySelector('i').style.width=v+'%';
       var inp=m.querySelector('[data-tdc-fact]');if(inp!==document.activeElement)inp.value=fact;
     });
+    var requisites=card.querySelector('[data-k="requisites_fact"]');
+    if(requisites&&requisites!==document.activeElement)requisites.value=requisitesCount(r.requisites_fact);
     var connected=card.querySelector('[data-k="connected_fact"]');
     if(connected&&connected!==document.activeElement)connected.value=num(r.connected_fact);
   }
@@ -98,7 +105,7 @@
         inp.addEventListener('input',function(){
           var r=dayRows.find(function(x){return x.user_id===uid;});
           if(!r||!(isManager()||(currentUser&&currentUser.id===uid)))return;
-          r[inp.dataset.k]=Math.max(0,Math.floor(num(inp.value)));
+          r[inp.dataset.k]=inp.dataset.k==='requisites_fact'?requisitesCount(inp.value):Math.max(0,Math.floor(num(inp.value)));
           syncSalesInputs(uid,card);
           refresh();
           changed();

@@ -36,7 +36,7 @@
 <script src="os3-charts.js?v=20261027qa2"></script>
 
 <link rel="stylesheet" href="sales-board.css?v=20261027reqa">
-<link rel="stylesheet" href="./team-daily-cards.css?v=20261105b">
+<link rel="stylesheet" href="./team-daily-cards.css?v=20261215requisites">
 </head>
 <body>
 
@@ -217,7 +217,7 @@
         <span class="legend-item"><i class="legend-dot plan"></i>Автоплан активности</span>
         <span class="legend-item"><i class="legend-dot fact"></i>Факт активности</span>
         <span class="legend-item"><i class="legend-dot outcome"></i>Результат</span>
-        <span class="outcome-note">Подключения не входят в % выполнения дня</span>
+        <span class="outcome-note">Реквизиты и подключения не входят в % выполнения дня</span>
         <span class="legend-item" title="Повторный контакт — звонок, письмо или сообщение по уже тёплой сделке после встречи, КП или договорённости, чтобы перевести клиента на следующий шаг.">💬 Повторный контакт = следующий шаг по тёплой сделке</span>
       </div>
       <div id="teamDailyCards" class="team-daily-cards"></div>
@@ -228,10 +228,11 @@
         <th>Проведено встреч<div class="pair-labels"><span>автоплан</span><span>факт</span></div></th>
         <th>КП / расчёты<div class="pair-labels"><span>автоплан</span><span>факт</span></div></th>
         <th>Повторные контакты <span class="help" title="Повторный звонок, письмо или сообщение по уже тёплому клиенту после встречи, КП или договорённости — чтобы перевести сделку на следующий шаг.">?</span><div class="pair-labels"><span>автоплан</span><span>факт</span></div></th>
+        <th>Получено реквизитов<div class="pair-labels" style="grid-template-columns:1fr"><span>только факт</span></div></th>
         <th>Договор на подписании <span class="help" title="Активные договоры в контрактинге. Нажми на поле, чтобы увидеть лагерь, срок, блокер и следующий шаг.">?</span><div class="pair-labels" style="grid-template-columns:1fr"><span>текущий статус</span></div></th>
         <th>Подключено лагерей<div class="pair-labels" style="grid-template-columns:1fr"><span>только факт</span></div></th>
         <th>Итог дня сотрудника</th>
-      </tr></thead><tbody></tbody><tfoot><tr><th>ИТОГО</th><th id="totCalls">0 / 0</th><th id="totBooked">0 / 0</th><th id="totMeetings">0 / 0</th><th id="totOffers">0 / 0</th><th id="totFollow">0 / 0</th><th id="totSigning">0</th><th id="totConnected">0</th><th><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span id="teamStatus" class="pill warn">Нет данных</span><span id="reflectionStatus" class="pill warn">Итоги: 0/0</span></div></th></tr></tfoot></table></div>
+      </tr></thead><tbody></tbody><tfoot><tr><th>ИТОГО</th><th id="totCalls">0 / 0</th><th id="totBooked">0 / 0</th><th id="totMeetings">0 / 0</th><th id="totOffers">0 / 0</th><th id="totFollow">0 / 0</th><th id="totRequisites">0</th><th id="totSigning">0</th><th id="totConnected">0</th><th><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span id="teamStatus" class="pill warn">Нет данных</span><span id="reflectionStatus" class="pill warn">Итоги: 0/0</span></div></th></tr></tfoot></table></div>
       <div id="teamMobile" class="team-mobile"></div>
     </div>
   </section>
@@ -335,6 +336,7 @@ const tomorrowActions=['Позвонить','Назначить встречу',
 
 const $=id=>document.getElementById(id);
 function num(v){const n=Number(v);return Number.isFinite(n)?n:0}
+function requisitesCount(v){return Math.min(2147483647,Math.max(0,Math.floor(num(v))))}
 function pct(a,b){return b>0?Math.round(a/b*100):0}
 function esc(s=''){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 function todayISO(){const d=new Date();const z=d.getTimezoneOffset()*60000;return new Date(d-z).toISOString().slice(0,10)}
@@ -464,7 +466,7 @@ async function loadAll(){
   }catch(e){console.error(e);setStatus('Ошибка загрузки','bad');alert('Не удалось загрузить данные. Проверь подключение к Supabase и политики доступа.');}
   finally{isLoading=false}
 }
-function blankSales(userId,date,contracts=[]){return {report_date:date,user_id:userId,calls_plan:0,calls_fact:0,booked_plan:0,booked_fact:0,meetings_plan:0,meetings_fact:0,offers_plan:0,offers_fact:0,follow_plan:0,follow_fact:0,connected_plan:0,connected_fact:0,comment:contracts.length?packReflection({contracts}):''}}
+function blankSales(userId,date,contracts=[]){return {report_date:date,user_id:userId,calls_plan:0,calls_fact:0,booked_plan:0,booked_fact:0,meetings_plan:0,meetings_fact:0,offers_plan:0,offers_fact:0,follow_plan:0,follow_fact:0,requisites_fact:0,connected_plan:0,connected_fact:0,comment:contracts.length?packReflection({contracts}):''}}
 function renderAll(){
   $('owner').value=monthSettings.owner||'';$('monthMin').value=num(monthSettings.min_plan);$('monthTarget').value=num(monthSettings.target_plan);$('monthMax').value=num(monthSettings.max_plan);
   $('daySummary').value=daySettings.day_summary||'';$('focus1').value=daySettings.focus1||'';$('focus2').value=daySettings.focus2||'';$('focus3').value=daySettings.focus3||'';$('resultText').value=daySettings.result_text||'';$('blockersText').value=daySettings.blockers_text||'';$('tomorrowText').value=daySettings.tomorrow_text||'';
@@ -480,17 +482,18 @@ function renderTeam(){
     const cells=activityKeys.map(k=>{const note=auto?.metrics?.[k];return `<td><div class="pair"><div class="auto-plan-field"><input data-k="${k}_plan" type="number" min="0" value="${num(r[k+'_plan'])}" disabled title="${esc(note?.reason||'План зафиксирован для выбранной даты')}"><small class="auto-plan-note">${esc(note?.shortReason||'автоплан')}</small></div><input data-k="${k}_fact" type="number" min="0" value="${num(r[k+'_fact'])}" ${editable?'':'disabled'}></div></td>`}).join('');
     const cs=contractRowStats(r),contractCls=cs.over7>0?'bad':cs.over3>0?'':'good';
     const contractCell=`<td class="contract-cell"><button class="contract-btn ${contractCls}" onclick="openContracts('${r.user_id}')"><span>${cs.active} на подписании</span></button><div class="contract-caption">${cs.active?`0–3 дн.: ${cs.fresh} · 4–7: ${cs.mid} · >7: ${cs.over7}`:'нет активных договоров'}</div></td>`;
+    const requisitesCell=`<td class="outcome-cell"><input data-k="requisites_fact" type="number" min="0" max="2147483647" step="1" inputmode="numeric" aria-label="Получено реквизитов: факт" value="${requisitesCount(r.requisites_fact)}" ${editable?'':'disabled'}><div class="cell-caption">факт за день</div></td>`;
     const connectedCell=`<td class="outcome-cell"><input data-k="connected_fact" type="number" min="0" value="${num(r.connected_fact)}" ${editable?'':'disabled'}><div class="cell-caption">факт за день</div></td>`;
     const rs=reflectionState(r.comment);
     const caption=rs.state==='done'?'3 из 3 блоков заполнены':rs.state==='partial'?`${rs.count} из 3 блоков заполнено`:'результат / блокеры / завтра';
-    tr.innerHTML=`<td><b>${esc(pr.full_name||pr.email||'Сотрудник')}</b>${r.user_id===currentUser.id?'<div style="font-size:10px;color:#8d99b3;margin-top:3px">твоя строка</div>':''}</td>${cells}${contractCell}${connectedCell}<td class="reflection-cell"><button class="reflection-btn ${rs.state}" onclick="openReflection('${r.user_id}')"><span>${rs.label}</span><i class="r-dot"></i></button><div class="reflection-caption">${caption}</div></td>`;
+    tr.innerHTML=`<td><b>${esc(pr.full_name||pr.email||'Сотрудник')}</b>${r.user_id===currentUser.id?'<div style="font-size:10px;color:#8d99b3;margin-top:3px">твоя строка</div>':''}</td>${cells}${requisitesCell}${contractCell}${connectedCell}<td class="reflection-cell"><button class="reflection-btn ${rs.state}" onclick="openReflection('${r.user_id}')"><span>${rs.label}</span><i class="r-dot"></i></button><div class="reflection-caption">${caption}</div></td>`;
     tr.querySelectorAll('input').forEach(el=>el.addEventListener('input',()=>{updateDayRowFromContainer(tr);syncSalesInputs(r.user_id,tr);changed()}));tb.appendChild(tr);
   });
   renderMobileTeam();
   if(window.CampBoxTeamDailyCards)window.CampBoxTeamDailyCards.render();
 }
 
-function updateDayRowFromContainer(container){const r=dayRows.find(x=>x.user_id===container.dataset.userId);if(!r)return;container.querySelectorAll('[data-k]').forEach(el=>r[el.dataset.k]=el.type==='number'?num(el.value):el.value)}
+function updateDayRowFromContainer(container){const r=dayRows.find(x=>x.user_id===container.dataset.userId);if(!r)return;container.querySelectorAll('[data-k]').forEach(el=>r[el.dataset.k]=el.dataset.k==='requisites_fact'?requisitesCount(el.value):el.type==='number'?num(el.value):el.value)}
 function updateDayRowFromTr(tr){updateDayRowFromContainer(tr)}
 function syncSalesInputs(userId,source){document.querySelectorAll(`[data-user-id="${userId}"]`).forEach(c=>{if(c===source)return;c.querySelectorAll('[data-k]').forEach(el=>{const r=dayRows.find(x=>x.user_id===userId);if(r)el.value=num(r[el.dataset.k])})})}
 function rowActivityPct(r){const vals=activityKeys.filter(k=>num(r[k+'_plan'])>0).map(k=>Math.min(100,pct(num(r[k+'_fact']),num(r[k+'_plan']))));return vals.length?Math.round(vals.reduce((a,b)=>a+b,0)/vals.length):0}
@@ -503,7 +506,7 @@ function renderMobileTeam(){
     card.className='employee-card'+(r.user_id===currentUser.id?' me':'');card.dataset.userId=r.user_id;
     const auto=selectedDate===todayISO()?coachAutoPlan(r.user_id):null;
     const metricHtml=activityKeys.map(k=>{const note=auto?.metrics?.[k];return `<div class="mobile-metric"><div class="mobile-metric-title">${esc(metricLabels[k])}</div><div class="mobile-pair"><div class="auto-plan-field"><label>автоплан</label><input data-k="${k}_plan" type="number" min="0" value="${num(r[k+'_plan'])}" disabled title="${esc(note?.reason||'План зафиксирован для выбранной даты')}"><small class="auto-plan-note">${esc(note?.shortReason||'автоплан')}</small></div><div><label>факт</label><input data-k="${k}_fact" type="number" min="0" value="${num(r[k+'_fact'])}" ${editable?'':'disabled'}></div></div></div>`}).join('');
-    card.innerHTML=`<div class="employee-card-head"><div><b>${esc(pr.full_name||pr.email||'Сотрудник')}</b><br><small>Активности: ${rowActivityPct(r)}%</small></div><span class="pill ${statusClass(rowActivityPct(r))}">${rowActivityPct(r)}%</span></div><div class="mobile-metrics">${metricHtml}<div class="mobile-metric"><div class="mobile-metric-title">Договоры на подписании</div><button class="contract-btn ${cs.over7>0?'bad':cs.over3>0?'':'good'}" onclick="openContracts('${r.user_id}')">${cs.active} активных</button><div class="contract-caption">4–7 дн.: ${cs.mid} · >7: ${cs.over7}</div></div><div class="mobile-metric mobile-outcome"><div class="mobile-metric-title">Подключено лагерей</div><label>только факт</label><input data-k="connected_fact" type="number" min="0" value="${num(r.connected_fact)}" ${editable?'':'disabled'}></div></div><button style="margin-top:10px" class="reflection-btn ${rs.state}" onclick="openReflection('${r.user_id}')"><span>Итог дня: ${rs.label}</span><i class="r-dot"></i></button>`;
+    card.innerHTML=`<div class="employee-card-head"><div><b>${esc(pr.full_name||pr.email||'Сотрудник')}</b><br><small>Активности: ${rowActivityPct(r)}%</small></div><span class="pill ${statusClass(rowActivityPct(r))}">${rowActivityPct(r)}%</span></div><div class="mobile-metrics">${metricHtml}<div class="mobile-metric mobile-outcome"><div class="mobile-metric-title">Получено реквизитов</div><label>только факт</label><input data-k="requisites_fact" type="number" min="0" max="2147483647" step="1" inputmode="numeric" aria-label="Получено реквизитов: факт" value="${requisitesCount(r.requisites_fact)}" ${editable?'':'disabled'}></div><div class="mobile-metric"><div class="mobile-metric-title">Договоры на подписании</div><button class="contract-btn ${cs.over7>0?'bad':cs.over3>0?'':'good'}" onclick="openContracts('${r.user_id}')">${cs.active} активных</button><div class="contract-caption">4–7 дн.: ${cs.mid} · >7: ${cs.over7}</div></div><div class="mobile-metric mobile-outcome"><div class="mobile-metric-title">Подключено лагерей</div><label>только факт</label><input data-k="connected_fact" type="number" min="0" value="${num(r.connected_fact)}" ${editable?'':'disabled'}></div></div><button style="margin-top:10px" class="reflection-btn ${rs.state}" onclick="openReflection('${r.user_id}')"><span>Итог дня: ${rs.label}</span><i class="r-dot"></i></button>`;
     card.querySelectorAll('input').forEach(el=>el.addEventListener('input',()=>{updateDayRowFromContainer(card);syncSalesInputs(r.user_id,card);changed()}));wrap.appendChild(card);
   });
 }
@@ -812,7 +815,7 @@ function renderAttention(totals,overall){
   const under=activityKeys.filter(k=>totals[k+'P']>0).map(k=>({k,v:pct(totals[k+'F'],totals[k+'P'])})).sort((a,b)=>a.v-b.v)[0];if(under&&under.v<100)a.push({k:under.v>=70?'warn':'bad',t:'Активность дня',x:`${metricLabels[under.k]}: выполнено ${under.v}% плана.`});
   const missing=dayRows.filter(r=>reflectionState(r.comment).state!=='done').length;if(missing>0)a.push({k:'warn',t:'Итоги дня',x:`Не завершили короткий итог дня: ${missing} из ${dayRows.length}.`});
   $('attentionList').innerHTML=a.slice(0,3).map(i=>`<div class="attention-item ${i.k}"><b>${i.t}</b>${i.x}</div>`).join('');
-  const active=activeContractEntries(),over7=active.filter(c=>c.age>7).length;$('autoTeamSummary').textContent=`Автосводка: активности ${overall}%. Звонки ${totals.callsF}/${totals.callsP}, проведено встреч ${totals.meetingsF}/${totals.meetingsP}, КП ${totals.offersF}/${totals.offersP}, повторные контакты ${totals.followF}/${totals.followP}. На подписании сейчас: ${active.length}${over7?` (из них >7 дней: ${over7})`:''}. Подключено сегодня: ${totals.connectedF}.`;
+  const active=activeContractEntries(),over7=active.filter(c=>c.age>7).length;$('autoTeamSummary').textContent=`Автосводка: активности ${overall}%. Звонки ${totals.callsF}/${totals.callsP}, проведено встреч ${totals.meetingsF}/${totals.meetingsP}, КП ${totals.offersF}/${totals.offersP}, повторные контакты ${totals.followF}/${totals.followP}. Получено реквизитов: ${totals.requisitesF}. На подписании сейчас: ${active.length}${over7?` (из них >7 дней: ${over7})`:''}. Подключено сегодня: ${totals.connectedF}.`;
 }
 function renderAnalytics(totals,overall){renderPersonal();renderPace();renderActivityChart();renderConversionChart();renderCalendarHeatmap();renderAttention(totals,overall);renderSalesCoach()}
 
@@ -833,7 +836,7 @@ async function saveCurrent(manual=false){
     setStatus(manual?'Сохранено вручную':'Автосохранение','good');await loadMonthOnly();return true;
   }catch(e){console.error(e);setStatus('Ошибка сохранения','bad');if(manual)alert('Не удалось сохранить: '+(/salary_contracts_client_number_unique|salary_contracts_contract_number_unique/.test(e.message||'')?'У этого лагеря уже есть договор с таким номером. Для другого лагеря тот же номер разрешён.':e.message));return false}
 }
-function normalizeSales(r){const o={report_date:selectedDate,user_id:r.user_id,comment:r.comment||''};metricKeys.forEach(k=>{o[k+'_plan']=num(r[k+'_plan']);o[k+'_fact']=num(r[k+'_fact'])});return o}
+function normalizeSales(r){const o={report_date:selectedDate,user_id:r.user_id,comment:r.comment||'',requisites_fact:requisitesCount(r.requisites_fact)};metricKeys.forEach(k=>{o[k+'_plan']=num(r[k+'_plan']);o[k+'_fact']=num(r[k+'_fact'])});return o}
 async function loadMonthOnly(){
   const [{data:mr,error:me},{data:cp,error:ce},{data:signed,error:se}]=await Promise.all([sb.from('daily_sales').select('*').gte('report_date',monthStart(selectedMonth)).lt('report_date',nextMonthStart(selectedMonth)),sb.from('checkpoints').select('*').eq('month',monthStart(selectedMonth)).order('checkpoint_date'),sb.from('salary_contracts').select('id,signed_date,credited_date,contractor_id,status').neq('status','terminated')]);if(me||ce||se){setStatus('Ошибка обновления факта','bad');return;}monthRows=mr||monthRows;monthSignedContracts=(signed||[]).filter(c=>isCreditedInMonth(c,selectedMonth));checkpoints=cp||checkpoints;recalc();renderCheckpoints();
 }
@@ -868,6 +871,7 @@ function recalc(){
   const totals={};metricKeys.forEach(k=>{totals[k+'P']=sum(dayRows,k+'_plan');totals[k+'F']=sum(dayRows,k+'_fact')});
   const ids={calls:'totCalls',booked:'totBooked',meetings:'totMeetings',offers:'totOffers',follow:'totFollow'};Object.entries(ids).forEach(([k,id])=>$(id).textContent=`${totals[k+'P']} / ${totals[k+'F']}`);
   renderSalesPriorities();renderSalesForecastScenarios();
+  totals.requisitesF=dayRows.reduce((total,row)=>total+requisitesCount(row.requisites_fact),0);$('totRequisites').textContent=String(totals.requisitesF);
   const activeSigning=activeContractEntries().length,monthSigning=monthlySigningCount();$('totSigning').textContent=String(activeSigning);$('totConnected').textContent=String(totals.connectedF);
   const min=num($('monthMin').value),target=num($('monthTarget').value),max=num($('monthMax').value),fact=monthSignedContracts.length;$('minPlanView').textContent=min;$('targetPlanView').textContent=target;$('maxPlanView').textContent=max;$('monthFactView').textContent=fact;$('signingNowView').textContent=activeSigning;$('forecastView').textContent=fact+activeSigning;const mp=pct(fact,target);$('monthPercent').textContent=mp+'%';$('monthProgress').style.width=Math.min(mp,100)+'%';$('gapView').textContent=Math.max(target-fact,0);$('todayFactView').textContent=monthSignedContracts.filter(c=>(c.credited_date||c.signed_date)===selectedDate).length;
   $('miniCalls').textContent=pct(totals.callsF,totals.callsP)+'%';$('miniMeetings').textContent=pct(totals.meetingsF,totals.meetingsP)+'%';$('miniFollow').textContent=pct(totals.followF,totals.followP)+'%';$('convCallMeet').textContent=pct(totals.bookedF,totals.callsF)+'%';$('convMeetOffer').textContent=pct(totals.offersF,totals.meetingsF)+'%';$('convOfferConnect').textContent=pct(monthSignedContracts.length,monthSigning)+'%';
@@ -964,7 +968,7 @@ initPWA();
 })();
 </script>
 
-  <script src="./team-daily-cards.js?v=20261105a"></script>
+  <script src="./team-daily-cards.js?v=20261215requisites"></script>
   <script src="./os3-report.js?v=20261103signedfact"></script>
   <script src="./ui-v13.js?v=20261209debt1"></script>
   <script src="./salary-v1.js?v=20261211paytemplate"></script>
