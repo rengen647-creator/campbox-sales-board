@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('n
 
 const html=fs.readFileSync('index.html','utf8');
 const source=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([,s])=>s).find(s=>s.includes('function normalizeSales('));
-const functions=['num','requisitesCount','blankSales','normalizeSales','rowActivityPct'].map(name=>{
+const functions=['num','dailyCount','requisitesCount','blankSales','normalizeSales','rowActivityPct'].map(name=>{
   const match=source.match(new RegExp('^function '+name+'\\(.*$', 'm'));
   assert.ok(match,name);
   return match[0];

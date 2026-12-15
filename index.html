@@ -336,7 +336,8 @@ const tomorrowActions=['Позвонить','Назначить встречу',
 
 const $=id=>document.getElementById(id);
 function num(v){const n=Number(v);return Number.isFinite(n)?n:0}
-function requisitesCount(v){return Math.min(2147483647,Math.max(0,Math.floor(num(v))))}
+function dailyCount(v){return Math.min(2147483647,Math.max(0,Math.floor(num(v))))}
+function requisitesCount(v){return dailyCount(v)}
 function pct(a,b){return b>0?Math.round(a/b*100):0}
 function esc(s=''){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 function todayISO(){const d=new Date();const z=d.getTimezoneOffset()*60000;return new Date(d-z).toISOString().slice(0,10)}
@@ -821,7 +822,7 @@ function renderAnalytics(totals,overall){renderPersonal();renderPace();renderAct
 
 function changed(){if(isLoading)return;recalc();setStatus('Есть несохранённые изменения');clearTimeout(saveTimer);saveTimer=setTimeout(()=>saveCurrent(false),900)}
 async function saveCurrent(manual=false){
-  if(!currentProfile?.active)return;clearTimeout(saveTimer);setStatus('Сохранение…');
+  if(!currentProfile?.active)return;clearTimeout(saveTimer);saveTimer=null;setStatus('Сохранение…');
   try{
     const ownRows=isManager()?dayRows:dayRows.filter(r=>r.user_id===currentUser.id);
     const tasks=[];
@@ -883,8 +884,31 @@ function recalc(){
   if(window.CampBoxTeamDailyCards)window.CampBoxTeamDailyCards.refresh();
 }
 
-async function onMonthChange(){if(!isManager()){ $('reportMonth').value=selectedMonth;return }selectedMonth=$('reportMonth').value||monthISO();selectedDate=selectedMonth===monthISO()?todayISO():selectedMonth+'-01';$('reportDate').value=selectedDate;await loadAll()}
-async function onDateChange(){const d=$('reportDate').value;if(!d)return;if(!isManager()&&monthISO(d)!==monthISO()){alert('Сотрудник работает только с текущим месяцем.');$('reportDate').value=selectedDate;return}if(isManager()&&monthISO(d)!==selectedMonth){selectedMonth=monthISO(d);$('reportMonth').value=selectedMonth}selectedDate=d;await loadAll()}
+async function switchReportPeriod(month,date){
+  const monthInput=$('reportMonth'),dateInput=$('reportDate');
+  monthInput.value=selectedMonth;dateInput.value=selectedDate;
+  if(isLoading||dateInput.disabled)return;
+  const monthWasDisabled=monthInput.disabled;
+  monthInput.disabled=true;dateInput.disabled=true;
+  try{
+    // Save edits to the old date before loading another row.
+    while(saveTimer!==null){if(!await saveCurrent(false))return;}
+    selectedMonth=month;selectedDate=date;
+    monthInput.value=month;dateInput.value=date;
+    await loadAll();
+  }finally{monthInput.disabled=monthWasDisabled;dateInput.disabled=false;}
+}
+async function onMonthChange(){
+  if(!isManager()){ $('reportMonth').value=selectedMonth;return; }
+  const month=$('reportMonth').value||monthISO();
+  await switchReportPeriod(month,month===monthISO()?todayISO():month+'-01');
+}
+async function onDateChange(){
+  const date=$('reportDate').value;
+  if(!date){$('reportDate').value=selectedDate;return;}
+  if(!isManager()&&monthISO(date)!==monthISO()){alert('Сотрудник работает только с текущим месяцем.');$('reportDate').value=selectedDate;return;}
+  await switchReportPeriod(isManager()?monthISO(date):selectedMonth,date);
+}
 
 async function openAccess(){if(!isManager())return;$('accessModal').classList.remove('hidden');$('accessList').innerHTML='<div class="hint">Загрузка пользователей…</div>';const {data,error}=await sb.from('profiles').select('*').order('created_at');if(error){$('accessList').innerHTML='<div class="error">'+esc(error.message)+'</div>';return}renderAccess(data||[])}
 function closeAccess(){$('accessModal').classList.add('hidden')}
@@ -970,7 +994,7 @@ initPWA();
 
   <script src="./team-daily-cards.js?v=20261215requisites"></script>
   <script src="./os3-report.js?v=20261103signedfact"></script>
-  <script src="./ui-v13.js?v=20261209debt1"></script>
+  <script src="./ui-v13.js?v=20261215todayoutcomes"></script>
   <script src="./salary-v1.js?v=20261211paytemplate"></script>
   <script src="./finance-ledger.js?v=20261209debt1"></script>
   <script src="./sales-visual-charts.js?v=20261027qa2"></script>
@@ -983,7 +1007,7 @@ initPWA();
 
 <script src="./retention-board.js?v=20261102"></script>
 <link rel="stylesheet" href="./sales-v4.css?v=20261209debt1">
-<link rel="stylesheet" href="./sales-design-v5.css?v=20261209monthly52">
+<link rel="stylesheet" href="./sales-design-v5.css?v=20261215todayoutcomes">
 <script src="./sales-v4.js?v=20261211opening"></script>
 </body>
 </html>

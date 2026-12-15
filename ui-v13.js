@@ -217,7 +217,10 @@
 
   function createLiveBlocks(){
     var k=el('div','v13-kpis');k.id='v13TodayKpis';screen('today').insertBefore(k,screen('today').firstChild);
-    var p=el('section','card v13-block','<div class="v13-section-title"><div><h2>Мой план сегодня</h2><p>План рассчитан автоматически. Заполняй только факт.</p></div>'+pill('good','АВТОПЛАН')+'</div><div class="v13-body" id="v13TodayPlan"></div>');
+    var p=el('section','card v13-block','<div class="v13-section-title"><div><h2>Мой план сегодня</h2><p>План рассчитан автоматически. Заполняй только факт.</p></div>'+pill('good','АВТОПЛАН')+'</div><div class="v13-body v13-today-outcomes" id="v13TodayOutcomes" role="group" aria-labelledby="v13TodayOutcomesTitle" hidden><h3 id="v13TodayOutcomesTitle">Результаты за день</h3><div class="v13-today-outcomes-grid">'+
+      '<label><span>Получено реквизитов</span><input type="number" min="0" max="2147483647" step="1" inputmode="numeric" data-v13-outcome="requisites_fact"></label>'+
+      '<label><span>Подключено лагерей</span><input type="number" min="0" max="2147483647" step="1" inputmode="numeric" data-v13-outcome="connected_fact"></label></div></div><div class="v13-body" id="v13TodayPlan"></div>');
+    bindTodayOutcomes(p);
     var ctx=screen('today').querySelector('.context-card');if(ctx&&ctx.nextSibling)screen('today').insertBefore(p,ctx.nextSibling);else screen('today').appendChild(p);
 
     var recovery=el('section','card v13-block','<div class="v13-section-title"><div><h2>План восстановления месяца</h2><p>Что должно измениться, чтобы вернуться к цели.</p></div></div><div class="v13-body"><div class="v13-recovery" id="v13Recovery"></div></div>');
@@ -261,6 +264,42 @@
   function diag(uid){try{return coachDiagnostics(uid)||[];}catch(e){return [];}}
   function risk(uid){try{return coachContractRisk(uid);}catch(e){return {all:[],over7:0,over3:0,late:0,ours:0};}}
   function worst(uid){try{return coachWorstLabel(uid);}catch(e){return 'Недостаточно данных';}}
+
+  function todayOutcomeRow(){
+    var uid=currentSelf();
+    if(!uid||!currentProfile?.active)return null;
+    return dayRows.find(function(r){return r.user_id===uid&&r.report_date===selectedDate;})||null;
+  }
+
+  function bindTodayOutcomes(card){
+    card.querySelectorAll('[data-v13-outcome]').forEach(function(input){
+      input.addEventListener('input',function(){
+        var row=todayOutcomeRow(),key=input.dataset.v13Outcome;
+        if(!row||isLoading)return;
+        var value=dailyCount(input.value);
+        if(dailyCount(row[key])===value)return;
+        row[key]=value;
+        syncSalesInputs(row.user_id,card);
+        changed();
+      });
+      input.addEventListener('blur',function(){
+        var row=todayOutcomeRow(),key=input.dataset.v13Outcome;
+        if(row)input.value=dailyCount(row[key]);
+      });
+    });
+  }
+
+  function refreshTodayOutcomes(){
+    var group=document.getElementById('v13TodayOutcomes'),row=todayOutcomeRow();
+    if(!group)return;
+    group.hidden=!row;
+    if(!row)return;
+    var rowKey=row.user_id+':'+row.report_date,switched=group.dataset.row!==rowKey;
+    group.dataset.row=rowKey;
+    group.querySelectorAll('[data-v13-outcome]').forEach(function(input){
+      if(switched||document.activeElement!==input)input.value=dailyCount(row[input.dataset.v13Outcome]);
+    });
+  }
 
   function renderToday(){
     var uid=currentSelf(),box=document.getElementById('v13TodayKpis');if(!uid||!box)return;
@@ -510,7 +549,7 @@
     renderMobileNav();renderMoreSheet();
     var more=document.getElementById('v13MobileMore');if(more)more.classList.toggle('open',V.moreOpen);
     var mb=document.getElementById('v13MoreBtn');if(mb)mb.classList.toggle('more-active',V.moreOpen);
-    try{renderToday();renderMonth();renderTeam();renderContracts();renderFunnel();renderAnalytics();renderReport();}catch(e){console.error('V13 refresh',e);}
+    try{refreshTodayOutcomes();renderToday();renderMonth();renderTeam();renderContracts();renderFunnel();renderAnalytics();renderReport();}catch(e){console.error('V13 refresh',e);}
   }
 
   function patchLiveFunctions(){
