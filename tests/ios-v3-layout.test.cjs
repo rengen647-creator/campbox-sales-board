@@ -33,14 +33,14 @@ const row={user_id:'u1',
  offers_plan:2,offers_fact:1,
  follow_plan:5,follow_fact:2
 };
-const box={innerHTML:''};
+const box={innerHTML:''},recommendation={innerHTML:''};
 const handlers={};const fakeInput={
  value:'3',getAttribute:name=>name==='data-v13-fact'?'calls':null,
  addEventListener:(name,fn)=>{handlers[name]=fn;}
 };
 const plan={innerHTML:'',querySelectorAll:selector=>selector==="[data-v13-fact]"?[fakeInput]:[]};
 const document={
- getElementById:id=>id==='v13TodayKpis'?box:id==='v13TodayPlan'?plan:null,
+ getElementById:id=>id==='v13TodayKpis'?box:id==='v13TodayActivities'?plan:id==='v13TodayRecommendation'?recommendation:null,
  querySelectorAll:()=>[]
 };
 let saved=0,calculated=0;
@@ -61,6 +61,9 @@ assert.match(box.innerHTML,/Цель месяца/);
 assert.equal((plan.innerHTML.match(/class="ios4-activity /g)||[]).length,5);
 assert.equal((plan.innerHTML.match(/data-v13-fact=/g)||[]).length,5,'exactly one editable fact per activity');
 assert.match(plan.innerHTML,/ios4-activity-reason/);
+assert.match(recommendation.innerHTML,/ios4-focus-strip/);
+assert.match(v13,/id="v13TodayPlan"><div id="v13TodayActivities"><\/div><div class="v13-today-outcomes" id="v13TodayOutcomes"/);
+assert.match(v13,/<\/div><div id="v13TodayRecommendation"><\/div><\/div>/);
 assert.ok(!plan.innerHTML.includes('<table'),'No width-overflowing plan table');
 assert.ok(plan.innerHTML.indexOf('Рекомендация: 10')>0,'Full explanation remains accessible');
 assert.equal(typeof handlers.input,'function');assert.equal(typeof handlers.change,'function');

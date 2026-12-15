@@ -160,9 +160,9 @@ html.os3 #mainApp.v13-live .v13-screen .coach-box .coach-team .coach-person .coa
 
 /* Fact-only fields next to the daily activity editor. */
 #mainApp .v13-today-outcomes[hidden]{display:none!important}
-#mainApp .v13-today-outcomes{padding-block-end:0}
+#mainApp .v13-today-outcomes{margin:0 0 16px}
 #mainApp .v13-today-outcomes h3{margin:0 0 8px;font-size:14px;line-height:1.35;color:var(--os-text,inherit)}
 #mainApp .v13-today-outcomes-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-#mainApp .v13-today-outcomes-grid label{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;margin:0;padding:8px 10px;border:1px solid var(--os-border,#60738a);border-radius:11px;background:var(--os-raised,transparent);color:var(--os-text,inherit);font-size:13px;font-weight:650;line-height:1.3}
+#mainApp .v13-today-outcomes-grid label{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;margin:0;padding:12px;border:1px solid var(--os-border,#60738a);border-radius:13px;background:var(--os-raised,transparent);color:var(--os-text,inherit);font-size:13px;font-weight:650;line-height:1.3}
 #mainApp .v13-today-outcomes-grid input{box-sizing:border-box;flex:0 0 64px;width:64px;min-width:0;min-height:44px;margin:0;padding:6px;text-align:center;font-size:16px}
 @media(max-width:560px){#mainApp .v13-today-outcomes-grid{grid-template-columns:minmax(0,1fr)}}

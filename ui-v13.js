@@ -217,9 +217,9 @@
 
   function createLiveBlocks(){
     var k=el('div','v13-kpis');k.id='v13TodayKpis';screen('today').insertBefore(k,screen('today').firstChild);
-    var p=el('section','card v13-block','<div class="v13-section-title"><div><h2>Мой план сегодня</h2><p>План рассчитан автоматически. Заполняй только факт.</p></div>'+pill('good','АВТОПЛАН')+'</div><div class="v13-body v13-today-outcomes" id="v13TodayOutcomes" role="group" aria-labelledby="v13TodayOutcomesTitle" hidden><h3 id="v13TodayOutcomesTitle">Результаты за день</h3><div class="v13-today-outcomes-grid">'+
+    var p=el('section','card v13-block','<div class="v13-section-title"><div><h2>Мой план сегодня</h2><p>План рассчитан автоматически. Заполняй только факт.</p></div>'+pill('good','АВТОПЛАН')+'</div><div class="v13-body" id="v13TodayPlan"><div id="v13TodayActivities"></div><div class="v13-today-outcomes" id="v13TodayOutcomes" role="group" aria-labelledby="v13TodayOutcomesTitle" hidden><h3 id="v13TodayOutcomesTitle">Результаты за день</h3><div class="v13-today-outcomes-grid">'+
       '<label><span>Получено реквизитов</span><input type="number" min="0" max="2147483647" step="1" inputmode="numeric" data-v13-outcome="requisites_fact"></label>'+
-      '<label><span>Подключено лагерей</span><input type="number" min="0" max="2147483647" step="1" inputmode="numeric" data-v13-outcome="connected_fact"></label></div></div><div class="v13-body" id="v13TodayPlan"></div>');
+      '<label><span>Подключено лагерей</span><input type="number" min="0" max="2147483647" step="1" inputmode="numeric" data-v13-outcome="connected_fact"></label></div></div><div id="v13TodayRecommendation"></div></div>');
     bindTodayOutcomes(p);
     var ctx=screen('today').querySelector('.context-card');if(ctx&&ctx.nextSibling)screen('today').insertBefore(p,ctx.nextSibling);else screen('today').appendChild(p);
 
@@ -309,9 +309,9 @@
       '<div class="v13-kpi '+tone+'"><span>Прогноз</span><b>'+f.forecast+'</b><small>при текущем темпе</small></div>'+
       '<div class="v13-kpi '+tone+'"><span>Риск</span><b>'+(f.risk?'-'+f.risk:'0')+'</b><small>'+(f.risk?'ожидаемый недобор':'риск отсутствует')+'</small></div>';
 
-    var plan=document.getElementById('v13TodayPlan');
+    var plan=document.getElementById('v13TodayActivities'),recommendation=document.getElementById('v13TodayRecommendation');
     var row=(typeof dayRows!=='undefined'?dayRows:[]).find(function(r){return r.user_id===uid;});
-    if(!row){plan.innerHTML='<div class="v13-empty">План появится после загрузки строки сотрудника.</div>';return;}
+    if(!row){plan.innerHTML='<div class="v13-empty">План появится после загрузки строки сотрудника.</div>';recommendation.innerHTML='';return;}
     var auto=null;try{auto=coachAutoPlan(uid);}catch(e){}
     var prio=[];try{prio=coachPriorityData(uid,diag(uid),f,risk(uid));}catch(e){}
     var keys=typeof activityKeys!=='undefined'?activityKeys:[];
@@ -339,8 +339,8 @@
       '<div class="ios4-day-heading"><span class="ios4-kicker">РАБОЧИЙ РИТМ</span><h3>Активность сегодня</h3>'+
       '<p>Введи факт. Остальное доска посчитает сама.</p></div>'+
       '<div class="ios4-day-ring" style="--ios4-pct:'+Math.min(100,Math.max(0,dayPct))+'"><div class="ios4-ring-core"><b>'+dayPct+'%</b><small>за день</small></div></div></div>'+
-      '<div class="ios4-activity-grid">'+cards+'</div>'+
-      '<div class="ios4-focus-strip"><div class="ios4-focus-symbol" data-cb-icon="sparkle" aria-hidden="true"></div>'+
+      '<div class="ios4-activity-grid">'+cards+'</div>';
+    recommendation.innerHTML='<div class="ios4-focus-strip"><div class="ios4-focus-symbol" data-cb-icon="sparkle" aria-hidden="true"></div>'+
       '<div><span>РЕКОМЕНДАЦИЯ НА СЕГОДНЯ</span><strong>'+h(focus.title)+'</strong>'+
       '<p>'+h(focus.text)+'</p><small>'+h(worst(uid))+'</small></div></div>';
 

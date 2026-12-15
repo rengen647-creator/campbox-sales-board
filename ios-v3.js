@@ -122,6 +122,7 @@
   decorate();
   const planWatcher=new MutationObserver(function(){setupIcons(plan)});
   planWatcher.observe(plan,{childList:true});
+  plan.querySelectorAll('#v13TodayActivities,#v13TodayRecommendation').forEach(node=>planWatcher.observe(node,{childList:true}));
   const alertWatcher=new MutationObserver(signals);
   alertWatcher.observe(alerts,{childList:true});
   const nav=document.getElementById('v13MobileNav');
