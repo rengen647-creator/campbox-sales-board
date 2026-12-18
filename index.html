@@ -37,6 +37,24 @@
 
 <link rel="stylesheet" href="sales-board.css?v=20261027reqa">
 <link rel="stylesheet" href="./team-daily-cards.css?v=20261215requisites">
+<style>
+body.marketing-mode .v13-sidebar,body.marketing-mode #v13MobileNav,body.marketing-mode #v13MobileMore,body.marketing-mode #mobileBar,body.marketing-mode #retentionView{display:none!important}
+body.marketing-mode{padding-left:0!important;margin-left:0!important}
+#marketingApp{max-width:1450px;margin:0 auto;padding:20px;box-sizing:border-box}
+#marketingApp .market-top,#marketingApp .market-controls,#marketingApp .market-nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+#marketingApp .market-top{justify-content:space-between}
+#marketingApp h1,#marketingApp h2,#marketingApp h3{margin:8px 0 12px}
+#marketingApp .market-nav button[aria-pressed=true]{background:#0878ce;color:white;border-color:#0878ce}
+#marketingApp .market-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:14px 0}
+#marketingApp .market-kpi{padding:15px;border:1px solid var(--border,#b9c9dc);border-radius:12px;background:var(--card,#fff);display:grid;gap:6px}
+#marketingApp .market-kpi strong{font-size:23px}
+#marketingApp .market-scroll{overflow:auto;max-width:100%;margin-bottom:20px}
+#marketingApp table{width:100%;border-collapse:collapse;min-width:520px}
+#marketingApp td,#marketingApp th{padding:10px;border-bottom:1px solid var(--border,#ccd5e0);text-align:left;white-space:normal;vertical-align:top}
+#marketingApp th{font-weight:700}
+#marketingApp .market-content{min-height:320px}
+@media(max-width:700px){#marketingApp{padding:10px}.market-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style><script src="./marketing-board.js?v=20261218marketer"></script>
 </head>
 <body>
 
@@ -99,6 +117,7 @@
   </div>
 </div>
 
+<div id="marketingApp" class="hidden"></div>
 <div id="mainApp" class="app hidden">
 
 
@@ -371,7 +390,7 @@ function parseReflection(raw){
 function packReflection(v){return JSON.stringify({__type:'daily_reflection',result:(v.result||'').trim(),blockers:(v.blockers||'').trim(),tomorrow:(v.tomorrow||'').trim(),reasons:Array.isArray(v.reasons)?v.reasons:[],contracts:Array.isArray(v.contracts)?v.contracts.map(normalizeContract):[]})}
 function reflectionState(raw){const r=parseReflection(raw),parts=[!!r.result.trim(),!!(r.blockers.trim()||r.reasons.length),!!r.tomorrow.trim()],n=parts.filter(Boolean).length;return {data:r,count:n,state:n===3?'done':n>0?'partial':'empty',label:n===3?'Готово':n>0?'Частично':'Заполнить'}}
 function setStatus(text,kind=''){const el=$('saveStatus');el.textContent=text;el.style.color=kind==='bad'?'#ff9ca8':kind==='good'?'#74e7b7':''}
-function showOnly(id){['configScreen','authScreen','pendingScreen','mainApp'].forEach(x=>$(x).classList.toggle('hidden',x!==id))}
+function showOnly(id){['configScreen','authScreen','pendingScreen','mainApp','marketingApp'].forEach(x=>$(x).classList.toggle('hidden',x!==id));document.body.classList.toggle('marketing-mode',id==='marketingApp');if(id!=='marketingApp')window.campboxMarketingClose?.()}
 function setAuthView(view){['loginForm','signupForm','forgotForm','resetForm'].forEach(id=>$(id).classList.toggle('hidden',id!==view))}
 function showSignup(on){setAuthView(on?'signupForm':'loginForm');$('loginError').textContent='';$('signupMessage').textContent=''}
 function showLogin(){setAuthView('loginForm');$('loginError').className='error';$('loginError').textContent=''}
@@ -424,6 +443,7 @@ async function handleSession(session){
   if(error||!data){if($('mobileBar'))$('mobileBar').classList.add('hidden');showOnly('pendingScreen');return}
   currentProfile=data;
   if(!data.active){if($('mobileBar'))$('mobileBar').classList.add('hidden');showOnly('pendingScreen');return}
+  if(data.role==='marketer'){if($('mobileBar'))$('mobileBar').classList.add('hidden');clearTimeout(saveTimer);saveTimer=null;showOnly('marketingApp');await window.campboxMarketingOpen();return;}
   showOnly('mainApp');
   if($('mobileBar'))$('mobileBar').classList.remove('hidden');
   $('currentUserName').textContent=data.full_name||currentUser.email;
@@ -442,7 +462,7 @@ async function loadAll(){
   try{
     const prevStart=previousMonthStart(selectedMonth);
     const [{data:p,error:pe},{data:ms,error:mse},{data:ds,error:dse},{data:dr,error:dre},{data:mr,error:mre},{data:pmr,error:pmre},{data:cp,error:cpe},{data:signed,error:se}]=await Promise.all([
-      sb.from('profiles').select('id,full_name,email,role,active').eq('active',true).order('full_name'),
+      sb.from('profiles').select('id,full_name,email,role,active').eq('active',true).neq('role','marketer').order('full_name'),
       sb.from('month_settings').select('*').eq('month',monthStart(selectedMonth)).maybeSingle(),
       sb.from('day_settings').select('*').eq('report_date',selectedDate).maybeSingle(),
       sb.from('daily_sales').select('*').eq('report_date',selectedDate),
@@ -820,9 +840,9 @@ function renderAttention(totals,overall){
 }
 function renderAnalytics(totals,overall){renderPersonal();renderPace();renderActivityChart();renderConversionChart();renderCalendarHeatmap();renderAttention(totals,overall);renderSalesCoach()}
 
-function changed(){if(isLoading)return;recalc();setStatus('Есть несохранённые изменения');clearTimeout(saveTimer);saveTimer=setTimeout(()=>saveCurrent(false),900)}
+function changed(){if(isLoading||currentProfile?.role==='marketer')return;recalc();setStatus('Есть несохранённые изменения');clearTimeout(saveTimer);saveTimer=setTimeout(()=>saveCurrent(false),900)}
 async function saveCurrent(manual=false){
-  if(!currentProfile?.active)return;clearTimeout(saveTimer);saveTimer=null;setStatus('Сохранение…');
+  if(!currentProfile?.active||currentProfile.role==='marketer')return;clearTimeout(saveTimer);saveTimer=null;setStatus('Сохранение…');
   try{
     const ownRows=isManager()?dayRows:dayRows.filter(r=>r.user_id===currentUser.id);
     const tasks=[];
@@ -912,8 +932,8 @@ async function onDateChange(){
 
 async function openAccess(){if(!isManager())return;$('accessModal').classList.remove('hidden');$('accessList').innerHTML='<div class="hint">Загрузка пользователей…</div>';const {data,error}=await sb.from('profiles').select('*').order('created_at');if(error){$('accessList').innerHTML='<div class="error">'+esc(error.message)+'</div>';return}renderAccess(data||[])}
 function closeAccess(){$('accessModal').classList.add('hidden')}
-function renderAccess(users){$('accessList').innerHTML=users.map(u=>`<div class="access-row" data-id="${u.id}"><div><b>${esc(u.full_name||'Без имени')}</b><br><small>${esc(u.email||'')}</small></div><div><select data-field="role" ${u.id===currentUser.id?'disabled':''}><option value="employee" ${u.role==='employee'?'selected':''}>Сотрудник</option><option value="manager" ${u.role==='manager'?'selected':''}>Руководитель</option></select></div><div><select data-field="active" ${u.id===currentUser.id?'disabled':''}><option value="true" ${u.active?'selected':''}>Доступ включён</option><option value="false" ${!u.active?'selected':''}>Отключён</option></select></div><button class="btn" ${u.id===currentUser.id?'disabled':''} onclick="saveAccessRow(this)">Сохранить</button></div>`).join('')}
-async function saveAccessRow(btn){const row=btn.closest('.access-row'),id=row.dataset.id,role=row.querySelector('[data-field=role]').value,active=row.querySelector('[data-field=active]').value==='true';btn.disabled=true;const {error}=await sb.from('profiles').update({role,active}).eq('id',id);btn.disabled=false;if(error){alert(error.message);return}btn.textContent='Готово';setTimeout(()=>btn.textContent='Сохранить',900);await loadAll()}
+function renderAccess(users){$('accessList').innerHTML=users.map(u=>`<div class="access-row" data-id="${u.id}"><div><b>${esc(u.full_name||'Без имени')}</b><br><small>${esc(u.email||'')}</small></div><div><select data-field="role" ${u.id===currentUser.id?'disabled':''}><option value="employee" ${u.role==='employee'?'selected':''}>Сотрудник</option><option value="manager" ${u.role==='manager'?'selected':''}>Руководитель</option><option value="marketer" ${u.role==='marketer'?'selected':''}>Маркетолог</option></select></div><div><select data-field="active" ${u.id===currentUser.id?'disabled':''}><option value="true" ${u.active?'selected':''}>Доступ включён</option><option value="false" ${!u.active?'selected':''}>Отключён</option></select></div><button class="btn" ${u.id===currentUser.id?'disabled':''} onclick="saveAccessRow(this)">Сохранить</button></div>`).join('')}
+async function saveAccessRow(btn){if(!isManager())return;const row=btn.closest('.access-row'),id=row.dataset.id,role=row.querySelector('[data-field=role]').value,active=row.querySelector('[data-field=active]').value==='true';btn.disabled=true;const {error}=await sb.from('profiles').update({role,active}).eq('id',id);btn.disabled=false;if(error){alert(error.message);return}btn.textContent='Готово';setTimeout(()=>btn.textContent='Сохранить',900);await loadAll()}
 
 function exportExcel(){
   if(!isManager())return;
