@@ -1051,6 +1051,34 @@ html body.marketing-mode #marketingApp a{color:#076ba7!important;text-decoration
 @media(max-width:1000px){#marketingApp .market-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:680px){#marketingApp .market-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#marketingApp .market-kpi{padding:11px 10px;min-height:80px}#marketingApp .market-controls span[role="status"]{margin-left:0}#marketingApp .market-nav{gap:4px}html body.marketing-mode #marketingApp .market-nav .btn{font-size:12px!important;padding:8px 9px!important}}
 @media(max-width:340px){#marketingApp .market-grid{grid-template-columns:1fr}}
+
+/* Marketer has its own read-only sidebar; never reveal manager navigation. */
+@media(min-width:850px){
+  html body.marketing-mode{overflow-x:clip}
+  html body.marketing-mode #marketingApp:not(.hidden){
+    display:grid!important;grid-template-columns:clamp(190px,17vw,224px) minmax(0,1fr);
+    grid-template-rows:auto auto 1fr;column-gap:18px;row-gap:12px;
+    align-items:start;max-width:1800px;padding:clamp(12px,1.8vw,26px);
+  }
+  #marketingApp>.market-top{grid-column:2;grid-row:1;margin:0;padding:0 0 14px;min-width:0}
+  #marketingApp>.market-nav{
+    grid-column:1;grid-row:1/4;position:sticky;top:16px;align-self:start;
+    flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:7px;
+    margin:0;padding:14px 10px;overflow-y:auto;max-height:calc(100vh - 32px);
+    min-height:0;box-shadow:0 2px 12px #112c4510;
+  }
+  #marketingApp>.market-nav::before{content:"РАЗДЕЛЫ";display:block;padding:5px 10px 8px;font-size:11px;font-weight:750;letter-spacing:.07em;color:#52657a}
+  html body.marketing-mode #marketingApp>.market-nav .btn{
+    display:block;flex:0 0 auto;width:100%!important;text-align:left!important;
+    padding:12px 10px!important;min-height:44px;font-size:13px!important;
+  }
+  #marketingApp>.market-controls{grid-column:2;grid-row:2;margin:0}
+  #marketingApp>.market-content{grid-column:2;grid-row:3}
+  #marketingApp .market-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(min-width:1500px){#marketingApp .market-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(min-width:1050px) and (max-width:1279px){#marketingApp .market-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:850px) and (max-width:1049px){#marketingApp .market-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </body>
 </html>
