@@ -37,24 +37,7 @@
 
 <link rel="stylesheet" href="sales-board.css?v=20261027reqa">
 <link rel="stylesheet" href="./team-daily-cards.css?v=20261215requisites">
-<style>
-body.marketing-mode .v13-sidebar,body.marketing-mode #v13MobileNav,body.marketing-mode #v13MobileMore,body.marketing-mode #mobileBar,body.marketing-mode #retentionView{display:none!important}
-body.marketing-mode{padding-left:0!important;margin-left:0!important}
-#marketingApp{max-width:1450px;margin:0 auto;padding:20px;box-sizing:border-box}
-#marketingApp .market-top,#marketingApp .market-controls,#marketingApp .market-nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
-#marketingApp .market-top{justify-content:space-between}
-#marketingApp h1,#marketingApp h2,#marketingApp h3{margin:8px 0 12px}
-#marketingApp .market-nav button[aria-pressed=true]{background:#0878ce;color:white;border-color:#0878ce}
-#marketingApp .market-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:14px 0}
-#marketingApp .market-kpi{padding:15px;border:1px solid var(--border,#b9c9dc);border-radius:12px;background:var(--card,#fff);display:grid;gap:6px}
-#marketingApp .market-kpi strong{font-size:23px}
-#marketingApp .market-scroll{overflow:auto;max-width:100%;margin-bottom:20px}
-#marketingApp table{width:100%;border-collapse:collapse;min-width:520px}
-#marketingApp td,#marketingApp th{padding:10px;border-bottom:1px solid var(--border,#ccd5e0);text-align:left;white-space:normal;vertical-align:top}
-#marketingApp th{font-weight:700}
-#marketingApp .market-content{min-height:320px}
-@media(max-width:700px){#marketingApp{padding:10px}.market-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-</style><script src="./marketing-board.js?v=20261218marketer"></script>
+<script src="./marketing-board.js?v=20261218marketer"></script>
 </head>
 <body>
 
@@ -1029,5 +1012,45 @@ initPWA();
 <link rel="stylesheet" href="./sales-v4.css?v=20261209debt1">
 <link rel="stylesheet" href="./sales-design-v5.css?v=20261215activityoutcomes">
 <script src="./sales-v4.js?v=20261218debtlines"></script>
+<style id="marketingResponsiveStyle">
+html body.marketing-mode{padding:0!important;margin:0!important;min-width:0!important;background:#f4f7fb!important;color:#172c46!important;overflow-x:hidden}
+body.marketing-mode .v13-sidebar,body.marketing-mode #v13MobileNav,body.marketing-mode #v13MobileMore,body.marketing-mode #mobileBar,body.marketing-mode #retentionView{display:none!important}
+html body.marketing-mode #marketingApp{box-sizing:border-box;width:100%;max-width:1440px;min-width:0;margin:0 auto;padding:clamp(12px,2.4vw,32px);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;line-height:1.45;color:#172c46}
+#marketingApp *,#marketingApp *::before,#marketingApp *::after{box-sizing:border-box}
+#marketingApp .market-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 18px;padding:0 0 16px;border-bottom:1px solid #dce5ef}
+#marketingApp .market-top h1{color:#172c46;font-size:clamp(22px,2.6vw,32px);font-weight:750;margin:0 0 3px;letter-spacing:-.02em}
+#marketingApp .market-top p{color:#52657a;font-size:13px;margin:0}
+#marketingApp .market-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 12px;padding:7px;background:#fff;border:1px solid #dce5ef;border-radius:12px;min-width:0}
+html body.marketing-mode #marketingApp .btn{flex:0 0 auto;width:auto!important;min-height:36px;border-radius:8px!important;padding:8px 13px!important;font-size:13px!important;font-weight:650!important;line-height:1.3!important;white-space:normal!important;color:#234560!important;background:#fff!important;border:1px solid #cddbea!important;box-shadow:none!important;transform:none!important;cursor:pointer}
+html body.marketing-mode #marketingApp .btn:hover{background:#e8f3fc!important;border-color:#096da8!important;color:#124c78!important}
+html body.marketing-mode #marketingApp .market-nav .btn{border-color:transparent!important;flex:0 0 auto}
+html body.marketing-mode #marketingApp .market-nav .btn[aria-pressed="true"]{color:#fff!important;background:#096da8!important;border-color:#096da8!important}
+html body.marketing-mode #marketingApp .btn:focus-visible,html body.marketing-mode #marketingApp input:focus-visible,html body.marketing-mode #marketingApp select:focus-visible{outline:2px solid #096da8!important;outline-offset:2px}
+#marketingApp .market-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;margin:0 0 16px}
+#marketingApp .market-controls label{font-size:13px;color:#41566c;margin:0!important;width:auto!important;flex:0 0 auto}
+html body.marketing-mode #marketingApp .market-controls input,html body.marketing-mode #marketingApp .market-controls select{flex:0 1 240px;min-width:0!important;width:240px!important;max-width:100%!important;margin:0!important;padding:8px 11px!important;min-height:36px!important;border-radius:8px!important;background:#fff!important;color:#172c46!important;border:1px solid #bccfe0!important;font-size:14px!important}
+html body.marketing-mode #marketingApp .market-controls input[type="month"]{flex:0 1 190px;width:190px!important;min-width:148px!important}
+#marketingApp .market-controls span[role="status"]{font-size:12px;color:#536b81;margin-left:auto}
+html body.marketing-mode #marketingApp .market-content{box-sizing:border-box;min-width:0;max-width:100%;width:100%;min-height:320px;margin:0!important;padding:clamp(14px,2vw,24px)!important;background:#fff!important;border:1px solid #dce5ef!important;border-radius:14px!important;box-shadow:0 2px 12px #112c4510!important;color:#172c46!important;overflow:hidden}
+#marketingApp .market-content h2{color:#172c46;font-size:22px;line-height:1.3;margin:0 0 16px}
+#marketingApp .market-content h3{color:#172c46;font-size:16px;line-height:1.3;margin:24px 0 10px}
+#marketingApp .market-content p{color:#52657a;font-size:13px;line-height:1.55;margin:10px 0}
+#marketingApp .market-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:12px 0 18px;min-width:0}
+#marketingApp .market-kpi{box-sizing:border-box;min-width:0;padding:14px 12px;border:1px solid #d6e3ef;border-radius:11px;background:#f8fbfe!important;display:flex;flex-direction:column;justify-content:space-between;gap:6px;color:#172c46!important;min-height:92px}
+#marketingApp .market-kpi span{font-size:12px;font-weight:600;color:#52657a;white-space:normal;overflow-wrap:anywhere}
+#marketingApp .market-kpi strong{display:block;color:#172c46!important;font-size:clamp(17px,1.55vw,23px)!important;font-weight:750;line-height:1.2;font-variant-numeric:tabular-nums;white-space:normal!important;overflow-wrap:anywhere}
+#marketingApp .market-scroll{box-sizing:border-box;display:block;overflow-x:auto;max-width:100%;min-width:0;margin:0 0 20px;border:1px solid #dce5ef;border-radius:10px;background:#fff;-webkit-overflow-scrolling:touch}
+html body.marketing-mode #marketingApp table{width:100%!important;min-width:600px;max-width:none!important;margin:0!important;border-collapse:separate!important;border-spacing:0!important;font-size:13px!important;background:#fff!important;color:#172c46!important}
+html body.marketing-mode #marketingApp table th,html body.marketing-mode #marketingApp table td{position:static!important;padding:11px 12px!important;border:0!important;border-bottom:1px solid #e1e9f1!important;text-align:left!important;vertical-align:middle!important;white-space:normal!important;overflow-wrap:anywhere;line-height:1.4;color:#172c46!important;background:transparent!important}
+html body.marketing-mode #marketingApp table thead th{background:#e5eff8!important;color:#203e58!important;font-weight:750!important;font-size:12px!important;letter-spacing:0!important;text-transform:none!important}
+html body.marketing-mode #marketingApp table tbody tr:nth-child(even) td{background:#f7fafd!important}
+html body.marketing-mode #marketingApp table tbody tr:hover td{background:#edf5fc!important}
+html body.marketing-mode #marketingApp table tbody tr:last-child td{border-bottom:0!important}
+html body.marketing-mode #marketingApp a{color:#076ba7!important;text-decoration:underline;font-weight:600}
+@media(max-width:1250px){#marketingApp .market-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:1000px){#marketingApp .market-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:680px){#marketingApp .market-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#marketingApp .market-kpi{padding:11px 10px;min-height:80px}#marketingApp .market-controls span[role="status"]{margin-left:0}#marketingApp .market-nav{gap:4px}html body.marketing-mode #marketingApp .market-nav .btn{font-size:12px!important;padding:8px 9px!important}}
+@media(max-width:340px){#marketingApp .market-grid{grid-template-columns:1fr}}
+</style>
 </body>
 </html>
