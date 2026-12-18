@@ -1,5 +1,6 @@
-const CACHE = 'campbox-sales-os3-signed-fact-2026-11-03b-site-bonus-2026-11-18-contracting-2026-11-24-v5-20261211opening-paytemplate-20261215activityoutcomes-20261218debtlines';
+const CACHE = 'campbox-sales-os3-signed-fact-2026-11-03b-site-bonus-2026-11-18-contracting-2026-11-24-v5-20261211opening-paytemplate-20261215activityoutcomes-20261218debtlines-marketer';
 const SHELL = [
+  './marketing-board.js?v=20261218marketer',
   './sales-v4.js?v=20261218debtlines', './sales-v4.css?v=20261209debt1', './sales-design-v5.css?v=20261215activityoutcomes',
   './sales-board.css?v=20261027reqa',
   './team-daily-cards.css?v=20261215requisites',
