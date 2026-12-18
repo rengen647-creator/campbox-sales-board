@@ -312,7 +312,85 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       const model=core.productMatrix(data.clients,data.contracts,data.products,data.overrides).filter(c=>c.active);
       content.append(el('h3','Продуктовый охват'),table(['Продукт','Подключено','Не предложен','В работе','Не проверено'],core.productCodes.filter(p=>p!=='acquiring').map(p=>[labels[p],model.filter(c=>c.products[p]==='connected').length,model.filter(c=>c.products[p]==='not_offered').length,model.filter(c=>['offered','connecting'].includes(c.products[p])).length,model.filter(c=>c.products[p]==='unknown').length])),button('Открыть продуктовую матрицу',()=>window.v13Go('v4-products')));
     }
-    function renderDebt(){const b=button('Ввод начальных остатков',()=>{view='opening';render()});content.append(b);renderFinanceDashboard(false,'clients','debt');}
+    // Read-only detail of the existing snapshot. Never infer an invoice-to-payment link.
+    function renderDebt(){
+      const nav=el('div',undefined,'sales-v4-actions');
+      const detail=el('div'),summary=el('div');let redrawDetail=()=>{};
+      const detailBtn=button('Начисления и оплаты',()=>{summary.hidden=true;detail.hidden=false;detailBtn.setAttribute('aria-pressed','true');summaryBtn.setAttribute('aria-pressed','false');redrawDetail()});
+      const summaryBtn=button('Сводка по лагерям',()=>{detail.hidden=true;summary.hidden=false;detailBtn.setAttribute('aria-pressed','false');summaryBtn.setAttribute('aria-pressed','true');summary.replaceChildren();const count=content.children.length;renderFinanceDashboard(false,'clients','debt');summary.append(...Array.from(content.children).slice(count))});
+      detailBtn.setAttribute('aria-pressed','true');summaryBtn.setAttribute('aria-pressed','false');summary.hidden=true;
+      nav.append(detailBtn,summaryBtn,button('Ввод начальных остатков',()=>{view='opening';render()}));
+      content.append(nav,detail,summary);
+      detail.append(el('p','Загрузка финансовых данных…'));
+      (async()=>{try{
+        await loadFinance();if(!active()||!detail.isConnected)return;
+        detail.replaceChildren();
+        const tabbar=el('div',undefined,'sales-v4-actions');
+        const controls=el('div',undefined,'sales-v4-actions');
+        const period=field(controls,'Месяц отчёта',input('month',financePeriod));period.max=todayMsk().slice(0,7);
+        const search=field(controls,'Лагерь / договор',input('search'));search.placeholder='Название или номер договора';
+        const product=field(controls,'Продукт',select([['all','Все продукты'],...Object.entries(labels)],'all'));
+        const range=field(controls,'Периоды',select([['current_debt','Месяц + старые долги'],['month','Только выбранный месяц'],['all','Вся история до даты отчёта']],'current_debt'));
+        const filter=field(controls,'Статус',select([['all','Все статусы'],['unpaid','Не оплачено'],['partial','Частично оплачено'],['paid','Погашено'],['debt','Все с остатком'],['overdue','Просрочено'],['reconciled','Учтено в сверке']],'all'));
+        const context=el('div'),kpis=el('div'),output=el('div');
+        let tab='charges',onlyContract='',onlyProduct='',savedRange='current_debt',savedStatus='all';
+        const chargesBtn=button('Начисления и статус',()=>switchDetail('charges'));
+        const paymentsBtn=button('Фактические оплаты',()=>switchDetail('payments'));
+        const clear=button('Сбросить фильтры',()=>{onlyContract='';onlyProduct='';search.value='';product.value='all';filter.value='all';range.value=tab==='charges'?'current_debt':'month';draw()});
+        tabbar.append(chargesBtn,paymentsBtn,clear);
+        detail.append(tabbar,controls,context,kpis,output,financeNotice());
+        const contracts=new Map(data.contracts.map(c=>[c.id,c]));
+        const no=id=>contracts.get(id)?.contract_number||'Без номера';
+        const statusOf=c=>c.reconciled?'reconciled':c.remaining===0?'paid':c.remaining===c.cents?'unpaid':'partial';
+        const statusLabel={reconciled:'Учтено в сверке',paid:'Погашено (расчёт)',unpaid:'Не оплачено (расчёт)',partial:'Частично (расчёт)'};
+        function switchDetail(next){
+          if(tab!==next){
+            if(tab==='charges'){savedRange=range.value;savedStatus=filter.value;range.value='month';filter.value='all'}
+            else{range.value=savedRange;filter.value=savedStatus;onlyContract='';onlyProduct=''}
+            tab=next;
+          }
+          range.options[0].disabled=tab==='payments';
+          filter.closest('label').hidden=tab==='payments';
+          chargesBtn.setAttribute('aria-pressed',String(tab==='charges'));
+          paymentsBtn.setAttribute('aria-pressed',String(tab==='payments'));
+          draw();
+        }
+        const openPayments=(c)=>{search.value='';product.value=Object.prototype.hasOwnProperty.call(labels,c.product_type)?c.product_type:'all';onlyContract=c.contract_id;onlyProduct=c.product_type;switchDetail('payments');range.value='all';draw()};
+        function draw(){
+          if(!active()||!detail.isConnected||!period.value||period.value>todayMsk().slice(0,7))return;
+          financePeriod=period.value;const s=snapshot(),m=s.period,needle=search.value.trim().toLocaleLowerCase('ru');
+          const match=(r,c)=>(!onlyContract||c.contract_id===onlyContract)&&(!onlyProduct||c.product_type===onlyProduct)&&(product.value==='all'||c.product_type===product.value)&&(!needle||(r.client_name+' '+no(c.contract_id)).toLocaleLowerCase('ru').includes(needle));
+          const allCharges=[],allPayments=[];
+          for(const r of s.clients){
+            for(const c of r.chargeRows)if(match(r,c))allCharges.push({...c,client:r,kind:'charge',when:c.month,st:statusOf(c)});
+            for(const c of r.openingRows)if(match(r,c))allCharges.push({...c,client:r,kind:'opening',when:c.as_of,st:statusOf(c)});
+            for(const p of r.paymentRows)if(match(r,p))allPayments.push({...p,client:r});
+          }
+          const byPeriod=c=>range.value==='all'||c.when.slice(0,7)===m||(range.value==='current_debt'&&c.remaining>0);
+          const byStatus=c=>filter.value==='all'||filter.value==='debt'&&c.remaining>0||filter.value==='overdue'&&c.remaining>0&&c.due_date&&c.due_date<s.cutoff||c.st===filter.value;
+          const clientButton=r=>{const b=button(r.client_name,()=>showClientFinance(r.client_id,b));b.classList.add('sales-v4-card-link');return b};
+          context.replaceChildren(el('p','Данные на '+s.cutoff+(onlyContract?' · договор '+no(onlyContract):''),'sales-v4-muted'));
+          if(s.issues.unmatched)context.append(el('p','Требуют сверки записи без связи с договором / клиентом: '+s.issues.unmatched));
+          if(tab==='charges'){
+            const rows=allCharges.filter(c=>byPeriod(c)&&byStatus(c)).sort((a,b)=>a.client.client_name.localeCompare(b.client.client_name,'ru')||b.when.localeCompare(a.when)||a.product_type.localeCompare(b.product_type));
+            const sum=(arr,key)=>arr.reduce((v,c)=>v+(c[key]||0),0),chargeRows=rows.filter(c=>c.kind==='charge'),openingRows=rows.filter(c=>c.kind==='opening'),allocated=rows.filter(c=>!c.reconciled).reduce((v,c)=>v+c.cents-c.remaining,0);
+            kpis.replaceChildren(metricGrid([['Начислено',rub(sum(chargeRows,'cents')),'В выбранных строках'],['Начальные остатки',rub(sum(openingRows,'cents')),'Не новое начисление'],['Погашено (расчёт)',rub(allocated),'По договору и продукту','positive'],['Осталось',rub(sum(rows,'remaining')),'В выбранных строках','danger']]));
+            output.replaceChildren(el('h3','Начисления и начальные остатки · '+rows.length),el('p','Погашение рассчитано по очередности начислений, а не по привязке к номеру счёта. «Начислено» — запись в реестре, не подтверждение отправки счёта. Старые записи до сверки не имеют отдельного расчётного остатка.','sales-v4-muted'),
+              table(['Лагерь','Договор','Период','Продукт / за что','Начислено / остаток на дату сверки','Погашено (расчёт)','Задолженность','Статус','Срок оплаты','Комментарий','Действия'],rows.map(c=>{
+                const b=button('Оплаты',()=>openPayments(c));const status=c.remaining>0&&c.due_date&&c.due_date<s.cutoff?statusLabel[c.st]+' · Просрочено':statusLabel[c.st];
+                return [clientButton(c.client),no(c.contract_id),c.kind==='opening'?c.when+' (сверка)':c.when.slice(0,7),labels[c.product_type]||c.product_type,rub(c.cents),c.reconciled?'—':rub(c.cents-c.remaining),c.reconciled?'—':rub(c.remaining),status,c.due_date||'—',c.note||'—',b];
+              })));
+          }else{
+            const rows=allPayments.filter(p=>range.value==='all'||p.payment_date.slice(0,7)===m).sort((a,b)=>b.payment_date.localeCompare(a.payment_date)||a.client.client_name.localeCompare(b.client.client_name,'ru'));
+            kpis.replaceChildren(metricGrid([['Фактически поступило',rub(rows.reduce((v,p)=>v+p.cents,0)),rows.length+' записей','positive'],['Оплатили лагерей',String(new Set(rows.map(p=>p.client_id)).size),'В выбранных строках']]));
+            output.replaceChildren(el('h3','Подтверждённые поступления · '+rows.length),el('p','Показываются фактические даты оплат, без переноса в месяц начисления.','sales-v4-muted'),
+              table(['Лагерь','Договор','Дата оплаты','Продукт / за что','Сумма','Комментарий'],rows.map(p=>[clientButton(p.client),no(p.contract_id),p.payment_date,labels[p.product_type]||p.product_type,rub(p.cents),p.comment||'—'])));
+          }
+        }
+        period.onchange=range.onchange=filter.onchange=draw;product.onchange=()=>{onlyProduct='';draw()};
+        search.oninput=()=>{onlyContract='';onlyProduct='';draw()};redrawDetail=()=>{period.value=financePeriod;draw()};switchDetail('charges');
+      }catch(e){if(detail.isConnected)detail.replaceChildren(el('p','Не удалось загрузить детализацию: '+e.message),button('Повторить',()=>{financeData=null;render()}))}})();
+    }
     function renderOpeningBalances(){
       const host=el('section',undefined,'sales-v4-wide-report');content.append(host);
       const headers=['ID договора','ID лагеря','Лагерь','Номер договора','Продукт','Дата сверки','Остаток долга, ₽','Срок оплаты','Основание сверки'];
