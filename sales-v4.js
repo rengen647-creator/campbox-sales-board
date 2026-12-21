@@ -160,7 +160,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     const actions=el('div',undefined,'sales-v4-actions');const content=el('div');content.className='sales-v5-content';const top=el('div',undefined,'sales-v5-heading');top.append(heading,note);section.append(top,actions,status,content);host.prepend(section);
     let data=null,register=null,closed=null,selectedMonth=month(),view=routes[route],clientId='',contractId='';
     const cockpitTabs=[['overview','Сводка'],['annual','План-факт'],['money','Финансы'],['clientmoney','Клиенты и долги'],['debt','Должники'],['coverage','Продукты']];
-    let planningYear=null,planningMonth=null,invoiceMonth=selectedMonth;
+    let planningYear=null,planningMonth=null,invoiceMonth=selectedMonth,debtEntry='';
     if(route==='v4-overview'){actions.classList.add('sales-v4-cockpit-actions');content.id='salesV4CockpitContent';}
     const showError=e=>{if(active())status.textContent='Ошибка: '+(e?.message||String(e))};
     const run=fn=>async()=>{if(!active())return;try{status.textContent='Загрузка…';await fn();if(active())status.textContent='Готово'}catch(e){showError(e)}};
@@ -196,7 +196,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     }
     function snapshot(period=financePeriod){return core.financeSnapshot({...data,...financeData,asOf:todayMsk(),period})}
     function metricGrid(items){
-      const grid=el('div',undefined,'sales-v4-fin-kpis');for(const [title,value,detail,kind] of items){const a=el('div',undefined,'sales-v4-fin-kpi');if(kind)a.dataset.kind=kind;a.append(el('span',title),el('strong',value));if(detail)a.append(el('small',detail));grid.append(a)}return grid;
+      const grid=el('div',undefined,'sales-v4-fin-kpis');for(const [title,value,detail,kind,action] of items){const a=action?button('',action):el('div');a.className='sales-v4-fin-kpi'+(action?' btn sales-v4-card-link':'');if(kind)a.dataset.kind=kind;a.append(el('span',title),el('strong',value));if(detail)a.append(el('small',detail));grid.append(a)}return grid;
     }
     function progressMetric(title,actual,target){const b=el('div',undefined,'sales-v5-progress');const top=el('div',undefined,'sales-v5-progress-head');top.append(el('span',title),el('strong',target>0?Math.round(actual/target*100)+'%':'—'));const bar=el('div',undefined,'sales-v5-track');bar.setAttribute('role','progressbar');bar.setAttribute('aria-label',title);bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(target>0?Math.min(100,Math.round(actual/target*100)):0));const fill=el('div');fill.style.width=(target>0?Math.min(100,actual/target*100):0)+'%';bar.append(fill);b.append(top,bar,el('small',target>0?actual+' из '+target+' · осталось '+Math.max(0,target-actual):'Факт: '+actual+' · цель не задана'));return b;}
     function receiptTrend(s){const box=el('div',undefined,'sales-v5-trend');const buckets=[];const [y,m]=s.period.split('-').map(Number);for(let i=5;i>=0;i--){const d=new Date(Date.UTC(y,m-1-i,1));buckets.push({month:d.toISOString().slice(0,7),label:new Intl.DateTimeFormat('ru-RU',{month:'short',timeZone:'UTC'}).format(d).replace('.',''),value:0})}for(const c of s.clients)for(const p of c.paymentRows){const v=buckets.find(b=>b.month===p.payment_date.slice(0,7));if(v)v.value+=p.cents}const max=Math.max(1,...buckets.map(b=>b.value));box.append(el('span','Поступления · последние 6 месяцев','sales-v5-trend-title'));const bars=el('div',undefined,'sales-v5-trend-bars');bars.setAttribute('role','img');bars.setAttribute('aria-label',buckets.map(b=>b.month+': '+rub(b.value)).join('; '));for(const b of buckets){const item=el('div',undefined,'sales-v5-trend-item');item.title=b.month+' · '+rub(b.value);const track=el('div',undefined,'sales-v5-trend-track');const fill=el('div');fill.style.height=(b.value>0?Math.max(4,b.value/max*100):0)+'%';track.append(fill);item.append(track,el('small',b.label));bars.append(item)}box.append(bars);return box;}
@@ -230,7 +230,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
         }
         let s;
         function draw(){if(!period.value||period.value>todayMsk().slice(0,7))return;financePeriod=period.value;s=snapshot();const t=s.total;dataArea.replaceChildren(el('p','Данные на '+s.cutoff+' · '+t.paymentCount+' поступлений · '+t.chargeCount+' начислений'),metricGrid([
-          ['Получено за месяц',rub(t.periodReceived),'Все продукты','positive'],['Получено за всё время',rub(t.received),'Все подтверждённые поступления','positive'],['Начислено за месяц',rub(t.periodCharged),'Зарегистрированные начисления'],['Начислено всего',rub(t.charged),'Зарегистрированные начисления'],['Расчётная дебиторка',rub(t.debt),s.clients.filter(r=>r.debt>0).length+' клиентов'],['Просрочка',rub(t.overdue),s.clients.filter(r=>r.overdue>0).length+' клиентов','danger'],['Без срока оплаты',rub(t.noDue),'Часть расчётной задолженности'],['Не распределено',rub(t.unallocated),'Требуется сверка']]),el('h3','Поступления по продуктам'),table(['Продукт','За месяц','За всё время','Начислено всего','Остаток'],Object.entries(s.products).sort((a,b)=>b[1].received-a[1].received).map(([p,v])=>[labels[p]||p,rub(v.periodReceived),rub(v.received),rub(v.charged),rub(v.debt)])));
+          ['Получено за месяц',rub(t.periodReceived),'Все продукты','positive'],['Получено за всё время',rub(t.received),'Все подтверждённые поступления','positive'],['Начислено за месяц',rub(t.periodCharged),'Зарегистрированные начисления'],['Начислено всего',rub(t.charged),'Зарегистрированные начисления'],['Расчётная дебиторка',rub(t.debt),s.clients.filter(r=>r.debt>0).length+' клиентов · открыть список',undefined,()=>{view='debt';render()}],['Просрочка',rub(t.overdue),s.clients.filter(r=>r.overdue>0).length+' клиентов · открыть список','danger',()=>{debtEntry='overdue';view='debt';render()}],['Без срока оплаты',rub(t.noDue),'Часть расчётной задолженности'],['Не распределено',rub(t.unallocated),'Требуется сверка']]),el('h3','Поступления по продуктам'),table(['Продукт','За месяц','За всё время','Начислено всего','Остаток'],Object.entries(s.products).sort((a,b)=>b[1].received-a[1].received).map(([p,v])=>[labels[p]||p,rub(v.periodReceived),rub(v.received),rub(v.charged),rub(v.debt)])));
           if(initialMode==='debt')dataArea.replaceChildren(metricGrid([['Расчётная дебиторка',rub(t.debt),s.clients.filter(r=>r.debt>0).length+' должников',t.debt>0?'danger':undefined],['Просрочка',rub(t.overdue),s.clients.filter(r=>r.overdue>0).length+' с просрочкой','danger'],['Без срока оплаты',rub(t.noDue),'Часть задолженности']]),el('p','Расчёт на '+s.cutoff+'; требуется сверка периодов счетов и оплат.','sales-v4-muted'));if(s.issues.unmatched)dataArea.append(el('p','Требуют сверки записи без корректной связи с договором/клиентом: '+s.issues.unmatched));if(display!=='summary')drawRows(s);
         }
         period.onchange=draw;search.oninput=mode.onchange=sort.onchange=()=>{if(s&&display!=='summary')drawRows(s)};draw();
@@ -306,89 +306,102 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       (async()=>{try{const [plans,operational]=await Promise.all([all('sales_v4_management_plans','year,month_no,value','year','month_no'),all('month_settings','month,target_plan','month')]);if(!active()||!annualData.isConnected)return;const plan=plans.find(p=>p.year===year&&p.month_no===0)?.value,goal=plans.find(p=>p.year===year&&p.month_no===Number(month.slice(5)))?.value??operational.find(p=>p.month===month+'-01')?.target_plan;
         annualData.replaceChildren(progressMetric('Выполнение годового плана',actual,plan),progressMetric('Цель месяца',monthActual,goal));
       }catch(e){if(annualData.isConnected)annualData.append(el('p','Не удалось загрузить план: '+e.message))}})();
-      (async()=>{try{await loadFinance();if(!active()||!moneyData.isConnected)return;const s=snapshot(month),t=s.total;moneyData.replaceChildren(metricGrid([['Получено за месяц',rub(t.periodReceived),'Все продукты','positive'],['Получено всего',rub(t.received),'Все продукты','positive'],['Расчётная дебиторка',rub(t.debt),s.clients.filter(r=>r.debt>0).length+' должников'],['Просрочка',rub(t.overdue),s.clients.filter(r=>r.overdue>0).length+' с просрочкой','danger']]),receiptTrend(s),button('Все должники · '+s.clients.filter(r=>r.debt>0).length,()=>{financePeriod=month;go('debt')}),el('p','Расчётные остатки требуют бухгалтерской сверки.','sales-v4-muted'))}catch(e){if(moneyData.isConnected)moneyData.textContent='Не удалось загрузить финансы: '+e.message}})();
+      (async()=>{try{await loadFinance();if(!active()||!moneyData.isConnected)return;const s=snapshot(month),t=s.total;moneyData.replaceChildren(metricGrid([['Получено за месяц',rub(t.periodReceived),'Все продукты','positive'],['Получено всего',rub(t.received),'Все продукты','positive'],['Расчётная дебиторка',rub(t.debt),s.clients.filter(r=>r.debt>0).length+' должников · открыть',undefined,()=>{financePeriod=month;go('debt')}],['Просрочка',rub(t.overdue),s.clients.filter(r=>r.overdue>0).length+' с просрочкой','danger',()=>{financePeriod=month;debtEntry='overdue';go('debt')}]]),receiptTrend(s),button('Все должники · '+s.clients.filter(r=>r.debt>0).length,()=>{financePeriod=month;go('debt')}),el('p','Расчётные остатки требуют бухгалтерской сверки.','sales-v4-muted'))}catch(e){if(moneyData.isConnected)moneyData.textContent='Не удалось загрузить финансы: '+e.message}})();
     }
     function renderCoverage(){
       const model=core.productMatrix(data.clients,data.contracts,data.products,data.overrides).filter(c=>c.active);
       content.append(el('h3','Продуктовый охват'),table(['Продукт','Подключено','Не предложен','В работе','Не проверено'],core.productCodes.filter(p=>p!=='acquiring').map(p=>[labels[p],model.filter(c=>c.products[p]==='connected').length,model.filter(c=>c.products[p]==='not_offered').length,model.filter(c=>['offered','connecting'].includes(c.products[p])).length,model.filter(c=>c.products[p]==='unknown').length])),button('Открыть продуктовую матрицу',()=>window.v13Go('v4-products')));
     }
-    // Read-only detail of the existing snapshot. Never infer an invoice-to-payment link.
+    // Read-only views of the same snapshot. An actual receipt is not an invoice allocation.
     function renderDebt(){
-      const nav=el('div',undefined,'sales-v4-actions');
-      const detail=el('div'),summary=el('div');let redrawDetail=()=>{};
-      const detailBtn=button('Начисления и оплаты',()=>{summary.hidden=true;detail.hidden=false;detailBtn.setAttribute('aria-pressed','true');summaryBtn.setAttribute('aria-pressed','false');redrawDetail()});
-      const summaryBtn=button('Сводка по лагерям',()=>{detail.hidden=true;summary.hidden=false;detailBtn.setAttribute('aria-pressed','false');summaryBtn.setAttribute('aria-pressed','true');summary.replaceChildren();const count=content.children.length;renderFinanceDashboard(false,'clients','debt');summary.append(...Array.from(content.children).slice(count))});
-      detailBtn.setAttribute('aria-pressed','true');summaryBtn.setAttribute('aria-pressed','false');summary.hidden=true;
-      nav.append(detailBtn,summaryBtn,button('Ввод начальных остатков',()=>{view='opening';render()}));
-      content.append(nav,detail,summary);
+      const nav=el('div',undefined,'sales-v5-tabs');
+      nav.setAttribute('role','group');nav.setAttribute('aria-label','Разделы дебиторской задолженности');
+      const detail=el('div'),summary=el('div');summary.hidden=true;
+      const views=[['debt','Должники'],['settled','Погашено'],['payments','Фактические оплаты'],['charges','Все начисления'],['summary','Сводка по лагерям']];
+      let tab='debt', debtFilterDefault=debtEntry==='overdue'?'overdue':'all';debtEntry='';
+      let switchTab=()=>{};
+      const buttons=new Map(views.map(([key,title])=>{const btn=button(title,()=>switchTab(key));btn.setAttribute('aria-pressed',String(key===tab));nav.append(btn);return [key,btn]}));
+      content.append(el('h3','Дебиторская задолженность'),nav,detail,summary);
       detail.append(el('p','Загрузка финансовых данных…'));
       (async()=>{try{
         await loadFinance();if(!active()||!detail.isConnected)return;
         detail.replaceChildren();
-        const tabbar=el('div',undefined,'sales-v4-actions');
         const controls=el('div',undefined,'sales-v4-actions');
         const period=field(controls,'Месяц отчёта',input('month',financePeriod));period.max=todayMsk().slice(0,7);
         const search=field(controls,'Лагерь / договор',input('search'));search.placeholder='Название или номер договора';
         const product=field(controls,'Продукт',select([['all','Все продукты'],...Object.entries(labels)],'all'));
-        const range=field(controls,'Периоды',select([['current_debt','Месяц + старые долги'],['month','Только выбранный месяц'],['all','Вся история до даты отчёта']],'current_debt'));
-        const filter=field(controls,'Статус',select([['all','Все статусы'],['unpaid','Не оплачено'],['partial','Частично оплачено'],['paid','Погашено'],['debt','Все с остатком'],['overdue','Просрочено'],['reconciled','Учтено в сверке']],'all'));
+        const range=field(controls,'Периоды',select([['month','Только выбранный месяц'],['all','Вся история до даты отчёта']],'month'));
+        const risk=field(controls,'Срок оплаты',select([['all','Все с долгом'],['overdue','Только просрочено'],['upcoming','Срок не наступил'],['noDue','Срок не указан']],debtFilterDefault));
         const context=el('div'),kpis=el('div'),output=el('div');
-        let tab='charges',onlyContract='',onlyProduct='',savedRange='current_debt',savedStatus='all';
-        const chargesBtn=button('Начисления и статус',()=>switchDetail('charges'));
-        const paymentsBtn=button('Фактические оплаты',()=>switchDetail('payments'));
-        const clear=button('Сбросить фильтры',()=>{onlyContract='';onlyProduct='';search.value='';product.value='all';filter.value='all';range.value=tab==='charges'?'current_debt':'month';draw()});
-        tabbar.append(chargesBtn,paymentsBtn,clear);
-        detail.append(tabbar,controls,context,kpis,output,financeNotice());
+        const defaults={settled:'month',payments:'month',charges:'month'}, ranges={...defaults};
+        let pair=null,returnTab='debt';
+        const clear=button('Сбросить фильтры',()=>{pair=null;search.value='';product.value='all';risk.value='all';Object.assign(ranges,defaults);range.value=defaults[tab]||'month';draw()});
+        controls.append(clear);detail.append(controls,context,kpis,output,financeNotice());
         const contracts=new Map(data.contracts.map(c=>[c.id,c]));
         const no=id=>contracts.get(id)?.contract_number||'Без номера';
-        const statusOf=c=>c.reconciled?'reconciled':c.remaining===0?'paid':c.remaining===c.cents?'unpaid':'partial';
-        const statusLabel={reconciled:'Учтено в сверке',paid:'Погашено (расчёт)',unpaid:'Не оплачено (расчёт)',partial:'Частично (расчёт)'};
-        function switchDetail(next){
-          if(tab!==next){
-            if(tab==='charges'){savedRange=range.value;savedStatus=filter.value;range.value='month';filter.value='all'}
-            else{range.value=savedRange;filter.value=savedStatus;onlyContract='';onlyProduct=''}
-            tab=next;
+        const statusOf=c=>c.reconciled?'Учтено в сверке':c.remaining===0?(c.cents>0?'Погашено (расчёт)':'Нулевое начисление'):c.remaining===c.cents?'Не оплачено':'Частично оплачено';
+        switchTab=(next)=>{
+          if(tab!=='summary'&&tab!=='debt'&&!(tab==='payments'&&pair))ranges[tab]=range.value;
+          if(next!=='payments')pair=null;
+          tab=next;
+          for(const [key,btn] of buttons)btn.setAttribute('aria-pressed',String(key===tab));
+          detail.hidden=tab==='summary';summary.hidden=tab!=='summary';
+          if(tab==='summary'){
+            summary.replaceChildren();const count=content.children.length;renderFinanceDashboard(true,'clients');summary.append(...Array.from(content.children).slice(count));return;
           }
-          range.options[0].disabled=tab==='payments';
-          filter.closest('label').hidden=tab==='payments';
-          chargesBtn.setAttribute('aria-pressed',String(tab==='charges'));
-          paymentsBtn.setAttribute('aria-pressed',String(tab==='payments'));
-          draw();
-        }
-        const openPayments=(c)=>{search.value='';product.value=Object.prototype.hasOwnProperty.call(labels,c.product_type)?c.product_type:'all';onlyContract=c.contract_id;onlyProduct=c.product_type;switchDetail('payments');range.value='all';draw()};
+          summary.replaceChildren();period.value=financePeriod;range.value=ranges[tab]||'month';range.closest('label').hidden=tab==='debt';risk.closest('label').hidden=tab!=='debt';draw();
+        };
+        const openPayments=(c)=>{
+          returnTab=tab;pair={contract:c.contract_id,product:c.product_type,client:c.client.client_name};
+          switchTab('payments');range.value='all';draw();
+        };
         function draw(){
-          if(!active()||!detail.isConnected||!period.value||period.value>todayMsk().slice(0,7))return;
+          if(!active()||!detail.isConnected||tab==='summary'||!period.value||period.value>todayMsk().slice(0,7))return;
           financePeriod=period.value;const s=snapshot(),m=s.period,needle=search.value.trim().toLocaleLowerCase('ru');
-          const match=(r,c)=>(!onlyContract||c.contract_id===onlyContract)&&(!onlyProduct||c.product_type===onlyProduct)&&(product.value==='all'||c.product_type===product.value)&&(!needle||(r.client_name+' '+no(c.contract_id)).toLocaleLowerCase('ru').includes(needle));
-          const allCharges=[],allPayments=[];
+          const match=(r,c)=>pair?c.contract_id===pair.contract&&c.product_type===pair.product:(product.value==='all'||c.product_type===product.value)&&(!needle||(r.client_name+' '+no(c.contract_id)).toLocaleLowerCase('ru').includes(needle));
+          const allCharges=[],allPayments=[],last=new Map();
           for(const r of s.clients){
-            for(const c of r.chargeRows)if(match(r,c))allCharges.push({...c,client:r,kind:'charge',when:c.month,st:statusOf(c)});
-            for(const c of r.openingRows)if(match(r,c))allCharges.push({...c,client:r,kind:'opening',when:c.as_of,st:statusOf(c)});
-            for(const p of r.paymentRows)if(match(r,p))allPayments.push({...p,client:r});
+            for(const p of r.paymentRows){const key=p.contract_id+'|'+p.product_type,prev=last.get(key);if(!prev||prev.payment_date<p.payment_date)last.set(key,p);if(match(r,p))allPayments.push({...p,client:r});}
+            for(const c of r.chargeRows)if(match(r,c))allCharges.push({...c,client:r,kind:'charge',when:c.month});
+            for(const c of r.openingRows)if(match(r,c))allCharges.push({...c,client:r,kind:'opening',when:c.as_of});
           }
-          const byPeriod=c=>range.value==='all'||c.when.slice(0,7)===m||(range.value==='current_debt'&&c.remaining>0);
-          const byStatus=c=>filter.value==='all'||filter.value==='debt'&&c.remaining>0||filter.value==='overdue'&&c.remaining>0&&c.due_date&&c.due_date<s.cutoff||c.st===filter.value;
+          const byPeriod=c=>range.value==='all'||c.when.slice(0,7)===m;
           const clientButton=r=>{const b=button(r.client_name,()=>showClientFinance(r.client_id,b));b.classList.add('sales-v4-card-link');return b};
-          context.replaceChildren(el('p','Данные на '+s.cutoff+(onlyContract?' · договор '+no(onlyContract):''),'sales-v4-muted'));
-          if(s.issues.unmatched)context.append(el('p','Требуют сверки записи без связи с договором / клиентом: '+s.issues.unmatched));
-          if(tab==='charges'){
-            const rows=allCharges.filter(c=>byPeriod(c)&&byStatus(c)).sort((a,b)=>a.client.client_name.localeCompare(b.client.client_name,'ru')||b.when.localeCompare(a.when)||a.product_type.localeCompare(b.product_type));
-            const sum=(arr,key)=>arr.reduce((v,c)=>v+(c[key]||0),0),chargeRows=rows.filter(c=>c.kind==='charge'),openingRows=rows.filter(c=>c.kind==='opening'),allocated=rows.filter(c=>!c.reconciled).reduce((v,c)=>v+c.cents-c.remaining,0);
-            kpis.replaceChildren(metricGrid([['Начислено',rub(sum(chargeRows,'cents')),'В выбранных строках'],['Начальные остатки',rub(sum(openingRows,'cents')),'Не новое начисление'],['Погашено (расчёт)',rub(allocated),'По договору и продукту','positive'],['Осталось',rub(sum(rows,'remaining')),'В выбранных строках','danger']]));
-            output.replaceChildren(el('h3','Начисления и начальные остатки · '+rows.length),el('p','Погашение рассчитано по очередности начислений, а не по привязке к номеру счёта. «Начислено» — запись в реестре, не подтверждение отправки счёта. Старые записи до сверки не имеют отдельного расчётного остатка.','sales-v4-muted'),
-              table(['Лагерь','Договор','Период','Продукт / за что','Начислено / остаток на дату сверки','Погашено (расчёт)','Задолженность','Статус','Срок оплаты','Комментарий','Действия'],rows.map(c=>{
-                const b=button('Оплаты',()=>openPayments(c));const status=c.remaining>0&&c.due_date&&c.due_date<s.cutoff?statusLabel[c.st]+' · Просрочено':statusLabel[c.st];
-                return [clientButton(c.client),no(c.contract_id),c.kind==='opening'?c.when+' (сверка)':c.when.slice(0,7),labels[c.product_type]||c.product_type,rub(c.cents),c.reconciled?'—':rub(c.cents-c.remaining),c.reconciled?'—':rub(c.remaining),status,c.due_date||'—',c.note||'—',b];
-              })));
-          }else{
-            const rows=allPayments.filter(p=>range.value==='all'||p.payment_date.slice(0,7)===m).sort((a,b)=>b.payment_date.localeCompare(a.payment_date)||a.client.client_name.localeCompare(b.client.client_name,'ru'));
-            kpis.replaceChildren(metricGrid([['Фактически поступило',rub(rows.reduce((v,p)=>v+p.cents,0)),rows.length+' записей','positive'],['Оплатили лагерей',String(new Set(rows.map(p=>p.client_id)).size),'В выбранных строках']]));
-            output.replaceChildren(el('h3','Подтверждённые поступления · '+rows.length),el('p','Показываются фактические даты оплат, без переноса в месяц начисления.','sales-v4-muted'),
-              table(['Лагерь','Договор','Дата оплаты','Продукт / за что','Сумма','Комментарий'],rows.map(p=>[clientButton(p.client),no(p.contract_id),p.payment_date,labels[p.product_type]||p.product_type,rub(p.cents),p.comment||'—'])));
+          const sum=(arr,key)=>arr.reduce((v,c)=>v+(c[key]||0),0),clientsIn=arr=>new Set(arr.map(x=>x.client.client_id)).size;
+          const late=c=>c.remaining>0&&!!c.due_date&&c.due_date<s.cutoff;
+          const monthOf=c=>c.kind==='opening'?c.when+' (сверка)':c.when.slice(0,7);
+          const productOf=c=>labels[c.product_type]||c.product_type;
+          const alpha=(a,b)=>a.client.client_name.localeCompare(b.client.client_name,'ru')||b.when.localeCompare(a.when)||a.product_type.localeCompare(b.product_type);
+          context.replaceChildren(el('p','Расчёт на '+s.cutoff,'sales-v4-muted'));
+          if(pair){const row=el('div',undefined,'sales-v4-actions');row.append(el('span',pair.client+' · договор '+no(pair.contract)+' · '+(labels[pair.product]||pair.product)),button('Назад к списку',()=>switchTab(returnTab)));context.append(row)}
+          if(s.issues.unmatched)context.append(el('p','Требуют сверки записи без связи с договором / клиентом: '+s.issues.unmatched,'sales-v4-muted'));
+          if(tab==='debt'){
+            const debts=allCharges.filter(c=>c.remaining>0);
+            const rows=debts.filter(c=>risk.value==='all'||risk.value==='overdue'&&late(c)||risk.value==='upcoming'&&!!c.due_date&&!late(c)||risk.value==='noDue'&&!c.due_date)
+              .sort((a,b)=>Number(late(b))-Number(late(a))||(a.due_date||'9999').localeCompare(b.due_date||'9999')||b.remaining-a.remaining||alpha(a,b));
+            kpis.replaceChildren(metricGrid([['Клиенты с долгом',String(clientsIn(rows)),rows.length+' позиций'],['Осталось оплатить',rub(sum(rows,'remaining')),'За все периоды до даты отчёта','danger'],['Из них просрочено',rub(sum(rows.filter(late),'remaining')),'Срок оплаты прошёл','danger']]));
+            output.replaceChildren(el('h3',risk.value==='overdue'?'Кого пинговать: только просроченные':'Должники: за что и сколько осталось'),el('p','Просроченные позиции идут первыми. По строкам без срока сначала уточните дату оплаты. «Оплачено» по строке рассчитано по договору и продукту, а не связано с конкретным счётом.','sales-v4-muted'));
+            if(!rows.length){output.append(el('p','Нет долгов по выбранным фильтрам.'));return;}
+            output.append(table(['Лагерь','Договор','Период','За что','Срок оплаты','Статус','Начислено / остаток сверки','Погашено (расчёт)','Задолженность','Последняя оплата по договору и продукту','Комментарий','Действия'],rows.map(c=>{
+              const p=last.get(c.contract_id+'|'+c.product_type);
+              return [clientButton(c.client),no(c.contract_id),monthOf(c),productOf(c),c.due_date||'Не указан',late(c)?'Просрочено · '+statusOf(c):statusOf(c),rub(c.cents),rub(c.cents-c.remaining),rub(c.remaining),p?p.payment_date+' · '+rub(p.cents):'—',c.note||'—',button('Оплаты',()=>openPayments(c))];
+            })));return;
           }
+          if(tab==='payments'){
+            const rows=allPayments.filter(p=>range.value==='all'||p.payment_date.slice(0,7)===m).sort((a,b)=>b.payment_date.localeCompare(a.payment_date)||a.client.client_name.localeCompare(b.client.client_name,'ru'));
+            kpis.replaceChildren(metricGrid([['Фактически поступило',rub(sum(rows,'cents')),rows.length+' оплат','positive'],['Оплатили лагерей',String(clientsIn(rows)),'В выбранных строках']]));
+            output.replaceChildren(el('h3','Кто заплатил · '+rows.length),el('p','Фактические даты оплат. Оплата может быть частичной: текущий остаток виден во вкладке «Должники».','sales-v4-muted'));
+            if(!rows.length){output.append(el('p','Нет подтверждённых оплат по выбранным фильтрам.'));return;}
+            output.append(table(['Лагерь','Договор','Дата оплаты','За что','Сумма','Комментарий'],rows.map(p=>[clientButton(p.client),no(p.contract_id),p.payment_date,productOf(p),rub(p.cents),p.comment||'—'])));return;
+          }
+          const rows=allCharges.filter(c=>byPeriod(c)&&(tab!=='settled'||!c.reconciled&&c.cents>0&&c.remaining===0)).sort(alpha);
+          const charges=rows.filter(c=>c.kind==='charge'),openings=rows.filter(c=>c.kind==='opening'),allocated=rows.filter(c=>!c.reconciled).reduce((v,c)=>v+c.cents-c.remaining,0);
+          kpis.replaceChildren(metricGrid(tab==='settled'?[['Погашено (расчёт)',rub(allocated),rows.length+' закрытых позиций','positive']]:[['Начислено',rub(sum(charges,'cents')),'Записи реестра'],['Начальные остатки',rub(sum(openings,'cents')),'Не новые начисления'],['Погашено (расчёт)',rub(allocated),'По договору и продукту','positive'],['Осталось',rub(sum(rows,'remaining')),'По выбранным строкам','danger']]));
+          output.replaceChildren(el('h3',(tab==='settled'?'Полностью погашенные позиции':'Начисления и начальные остатки')+' · '+rows.length),el('p',tab==='settled'?'Месяц здесь относится к начислению, а не к дате платежа. Дата и сумма платежа — во вкладке «Фактические оплаты».':'«Начислено» — запись в реестре, не подтверждение отправки счёта. Строки до сверки не имеют отдельного расчётного остатка.','sales-v4-muted'));
+          if(!rows.length){output.append(el('p','Нет позиций по выбранным фильтрам.'));return;}
+          output.append(table(['Лагерь','Договор','Период','За что','Начислено / остаток сверки','Погашено (расчёт)','Задолженность','Статус','Срок оплаты','Комментарий','Действия'],rows.map(c=>[clientButton(c.client),no(c.contract_id),monthOf(c),productOf(c),rub(c.cents),c.reconciled?'—':rub(c.cents-c.remaining),c.reconciled?'—':rub(c.remaining),statusOf(c),c.due_date||'—',c.note||'—',button('Оплаты',()=>openPayments(c))])));
         }
-        period.onchange=range.onchange=filter.onchange=draw;product.onchange=()=>{onlyProduct='';draw()};
-        search.oninput=()=>{onlyContract='';onlyProduct='';draw()};redrawDetail=()=>{period.value=financePeriod;draw()};switchDetail('charges');
+        period.onchange=range.onchange=risk.onchange=draw;product.onchange=search.oninput=()=>{pair=null;draw()};switchTab('debt');
       }catch(e){if(detail.isConnected)detail.replaceChildren(el('p','Не удалось загрузить детализацию: '+e.message),button('Повторить',()=>{financeData=null;render()}))}})();
     }
     function renderOpeningBalances(){
