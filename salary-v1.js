@@ -7,6 +7,11 @@
     clients:[],contracts:[],pauses:[],products:[],payments:[],retentions:[],retentionReady:false,retentionError:'',dept:null,audit:[],config:null,lastError:''
   };
 
+  // Export readiness is scoped to the successfully loaded salary month and user.
+  let personalSalarySnapshot=null;
+  let personalSalaryAccess=null; // cached per current user; database RLS is authoritative
+  let personalSalarySyncBusy=false;
+
   const PRODUCTS={
     campbox:{label:'CampBox / комиссия',short:'CampBox',rate:.10,period:true},
     order_management:{label:'Модуль управления заказами',short:'Order Management',rate:.0805,period:true},
@@ -220,9 +225,11 @@
     if(!ensureRoot()&&!S.ready)return;
     if(typeof sb==='undefined'||!sb||typeof currentUser==='undefined'||!currentUser)return;
     if(S.loading)return;S.loading=true;
+    personalSalarySnapshot=null;
     try{
       const ok=await schemaProbe();if(!ok){renderAll();return}
       await syncDepartmentMonth();
+      const exportMonth=S.month,exportUser=currentUser.id;
       const first=monthStartIso(S.month),next=nextMonthIso(S.month);
       const tasks=[
         sb.from('salary_clients').select('*').order('client_name'),
@@ -240,6 +247,9 @@
       const retentionResult=await sb.from('salary_retentions').select('*').order('created_at',{ascending:false}).limit(2000);
       S.retentionReady=!retentionResult.error;S.retentionError=retentionResult.error?.message||'';
       S.retentions=retentionResult.data||[];
+      if(S.retentionReady&&res[5].data&&S.month===exportMonth&&currentUser?.id===exportUser){
+        personalSalarySnapshot={month:exportMonth,userId:exportUser};
+      }
 
       renderAll();
     }catch(e){
@@ -374,7 +384,7 @@
 
     box.innerHTML=
       '<div class="salary-card"><div class="salary-head"><div><h2>Отчёт по зарплате</h2><p>Месяц, итог и полная расшифровка по договорным циклам.</p></div><span class="salary-pill blue">XLSX</span></div><div class="salary-body">'+
-        '<div class="salary-toolbar">'+monthControl('salaryMineMonth')+'<div class="salary-field"><label>Сотрудник</label><input value="'+esc(profileName(currentUser.id))+'" disabled></div><button class="btn primary" id="salaryExcelBtn">Сформировать Excel</button></div>'+
+        '<div class="salary-toolbar">'+monthControl('salaryMineMonth')+'<div class="salary-field"><label>Сотрудник</label><input value="'+esc(profileName(currentUser.id))+'" disabled></div><button class="btn primary" id="salaryExcelBtn">Сформировать Excel</button><button type="button" class="btn" id="salaryPersonalExportBtn" hidden style="display:none" title="Только суммы и количество, без клиентов и договоров">Личный отчёт JSON</button><button type="button" class="btn" id="salaryPersonalSyncBtn" hidden style="display:none" title="Передать только свой агрегат за выбранный месяц">Передать в НАШ ДОМ</button></div>'+
         '<div class="salary-report-preview"><div><span>Период</span><b>'+esc(monthName(S.month))+'</b></div><div data-salary-confirmed><span>Подтверждённые начисления</span><b>'+money(amounts.confirmed)+'</b></div><div><span>Начислений</span><b>'+rows.length+'</b></div><div><span>Статус</span><b>'+status+'</b></div></div>'+
       '</div></div>'+
       '<div class="salary-kpis">'+
@@ -397,6 +407,98 @@
       '<div class="salary-card"><div class="salary-head"><div><h2>Начисления за '+esc(monthName(S.month))+'</h2><p>Договорный цикл указан отдельно, поэтому повторное подключение не смешивается со старой историей.</p></div></div><div class="salary-body">'+accrualTable(rows)+'</div></div>';
 
     bindMonth('salaryMineMonth');q('salaryExcelBtn')?.addEventListener('click',exportMineExcel);
+    q('salaryPersonalExportBtn')?.addEventListener('click',exportPersonalSalary);
+    q('salaryPersonalSyncBtn')?.addEventListener('click',syncPersonalSalary);
+    showPersonalSalarySync();
+  }
+
+  // Explicit allowlist: no names, client IDs, contract details, tokens or network calls.
+  function personalSalaryAggregate(month,signed,contractMotivation,accrued,confirmed,preliminary,exportedAt){
+    const amounts=[contractMotivation,accrued,confirmed,preliminary];
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||!Number.isInteger(signed)||signed<0||
+       amounts.some(value=>!Number.isFinite(value)||value<0)||!Number.isFinite(Date.parse(exportedAt))){
+      throw new Error('Некорректные данные зарплаты. Обновите отчёт.');
+    }
+    return {version:1,month,signed,motivation:round2(contractMotivation),accrued:round2(accrued),
+      confirmed:round2(confirmed),preliminary:round2(preliminary),
+      source:'sales-board-my-salary',exportedAt};
+  }
+  // Each export must use a complete, current "My salary" view and a provisioned workspace.
+  function personalSalaryReady(userId,month){
+    return typeof currentUser!=='undefined'&&currentUser?.id===userId&&S.tab==='mine'&&!S.loading&&
+      S.schemaReady&&!S.lastError&&S.retentionReady&&!!personalSalarySnapshot&&
+      personalSalarySnapshot.userId===userId&&personalSalarySnapshot.month===month&&S.month===month;
+  }
+  function personalSalaryHasAccess(userId){
+    return personalSalaryAccess?.userId===userId&&personalSalaryAccess.allowed===true;
+  }
+  async function refreshPersonalSalaryAccess(userId){
+    if(typeof currentUser==='undefined'||currentUser?.id!==userId||typeof sb==='undefined'||!sb)return false;
+    try{
+      const result=await sb.from('nash_dom_workspaces').select('user_id').eq('user_id',userId).maybeSingle();
+      if(currentUser?.id!==userId)return false;
+      if(result.error){personalSalaryAccess=null;return false;}
+      const allowed=result.data?.user_id===userId;
+      personalSalaryAccess={userId,allowed};
+      return allowed;
+    }catch{if(currentUser?.id===userId)personalSalaryAccess=null;return false;}
+  }
+  // Both optional controls start hidden; non-entitled staff keep the existing Excel-only UI.
+  async function showPersonalSalarySync(){
+    const syncButton=q('salaryPersonalSyncBtn'),jsonButton=q('salaryPersonalExportBtn');
+    if(!syncButton||!jsonButton||typeof currentUser==='undefined'||!currentUser?.id)return;
+    const userId=currentUser.id;
+    const allowed=personalSalaryAccess?.userId===userId?personalSalaryHasAccess(userId):await refreshPersonalSalaryAccess(userId);
+    if(allowed&&currentUser?.id===userId&&q('salaryPersonalSyncBtn')===syncButton&&q('salaryPersonalExportBtn')===jsonButton){
+      for(const button of [syncButton,jsonButton]){button.hidden=false;button.style.display='';}
+    }
+  }
+  async function exportPersonalSalary(){
+    if(personalSalarySyncBusy)return;
+    const userId=typeof currentUser!=='undefined'?currentUser?.id:null,month=S.month;
+    if(!userId||!personalSalaryReady(userId,month)){
+      alert('Дождитесь полной загрузки своего отчёта за выбранный месяц или обновите страницу.');return;
+    }
+    if(!personalSalaryHasAccess(userId)){alert('Нет доступа к личному хранилищу.');return;}
+    personalSalarySyncBusy=true;
+    try{
+      // Recheck the entitlement immediately before each export, including the local JSON download.
+      if(!await refreshPersonalSalaryAccess(userId))throw new Error('Нет доступа к личному хранилищу.');
+      if(!personalSalaryReady(userId,month))throw new Error('Месяц или учётная запись изменились. Обновите отчёт.');
+      const rows=mineRows(),t=totals(rows),status=salaryStatusTotals(rows);
+      const snapshot=personalSalaryAggregate(month,contractingSummary(userId).count,t.contract,t.total,status.confirmed,status.preliminary,new Date().toISOString());
+      if(!confirm('Скачать только агрегаты собственной зарплаты за '+month+'? Клиенты, договоры и платёжные данные не включаются.'))return;
+      if(!personalSalaryReady(userId,month)||!personalSalaryHasAccess(userId))throw new Error('Месяц или учётная запись изменились. Обновите отчёт.');
+      const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}));
+      const link=document.createElement('a');link.href=url;link.download='my-salary-aggregate-'+snapshot.month+'.json';
+      document.body.appendChild(link);
+      try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
+    }catch(error){alert(error.message||'Не удалось сформировать личный отчёт.');}
+    finally{personalSalarySyncBusy=false;}
+  }
+  async function syncPersonalSalary(){
+    if(personalSalarySyncBusy)return;
+    const userId=typeof currentUser!=='undefined'?currentUser?.id:null,month=S.month;
+    if(!userId||!personalSalaryReady(userId,month)){
+      alert('Дождитесь полной загрузки своего отчёта за выбранный месяц.');return;
+    }
+    if(!personalSalaryHasAccess(userId)){alert('Нет доступа к личному хранилищу.');return;}
+    personalSalarySyncBusy=true;
+    try{
+      if(!confirm('Передать только свои зарплатные агрегаты за '+month+' в НАШ ДОМ? Клиенты, договоры и платежи не передаются.'))return;
+      if(!await refreshPersonalSalaryAccess(userId))throw new Error('Нет доступа к личному хранилищу.');
+      if(!personalSalaryReady(userId,month))throw new Error('Месяц или учётная запись изменились. Обновите отчёт.');
+      const rows=mineRows(),t=totals(rows),status=salaryStatusTotals(rows);
+      const snapshot=personalSalaryAggregate(month,contractingSummary(userId).count,t.contract,t.total,status.confirmed,status.preliminary,new Date().toISOString());
+      const payload={user_id:userId,month:snapshot.month,signed:snapshot.signed,motivation:snapshot.motivation,
+        accrued:snapshot.accrued,confirmed:snapshot.confirmed,preliminary:snapshot.preliminary,
+        source:snapshot.source,exported_at:snapshot.exportedAt};
+      // Database RLS independently restricts writes to the authenticated workspace owner.
+      const response=await sb.from('nash_dom_salary_snapshots').upsert(payload,{onConflict:'user_id,month'}).select('month').single();
+      if(response.error||response.data?.month!==snapshot.month)throw new Error('Личный агрегат не сохранён. Проверьте вход и попробуйте ещё раз.');
+      alert('Агрегаты переданы за '+snapshot.month+'. В НАШ ДОМ нажмите «Обновить из Sales Board».');
+    }catch(error){alert(error.message||'Не удалось передать личный агрегат.');}
+    finally{personalSalarySyncBusy=false;}
   }
 
   async function exportMineExcel(){
