@@ -48,3 +48,40 @@ test('rejects invalid numbers and dates',()=>{
   assert.throws(()=>context.personalSalaryAggregate('2027-01',1.2,0,1,1,0,new Date().toISOString()));
   assert.throws(()=>context.personalSalaryAggregate('2027-01',1,0,-1,1,0,new Date().toISOString()));
 });
+
+function syncSetup(overrides={}){
+ const calls=[],button={hidden:true,style:{display:'none'}};
+ const {context,events}=setup({
+   personalSalaryAccess:{userId:'own',allowed:true},personalSalarySyncBusy:false,
+   q:()=>button,
+   sb:{from(table){calls.push(['table',table]);return{
+     select(){return{eq(){return{maybeSingle:async()=>({data:{user_id:'own'},error:null})}}}},
+     upsert(payload,options){calls.push(['upsert',payload,options]);return{select(){return{single:async()=>({data:{month:payload.month},error:null})}}}}
+   }}},
+   ...overrides
+ });
+ return {context,calls,events,button};
+}
+test('direct transfer sends only whitelisted salary aggregates to the personal table',async()=>{
+ const {context,calls,events}=syncSetup();
+ await context.syncPersonalSalary();
+ assert.equal(calls[0][1],'nash_dom_salary_snapshots');
+ assert.deepEqual(Object.keys(calls[1][1]).sort(),['user_id','month','signed','motivation','accrued','confirmed','preliminary','source','exported_at'].sort());
+ assert.equal(calls[1][1].user_id,'own');assert.equal(calls[1][1].signed,2);
+ assert.ok(!JSON.stringify(calls).includes('SECRET'));assert.ok(!JSON.stringify(calls).includes('PRIVATE'));
+ assert.match(events.at(-1)[1],/переданы/);
+});
+test('direct transfer blocks non-owner, stale data and cancelled consent',async()=>{
+ for(const overrides of [
+  {personalSalaryAccess:{userId:'other',allowed:true}},
+  {personalSalarySnapshot:{month:'2026-12',userId:'own'}},
+  {confirm:()=>false},
+  {personalSalarySyncBusy:true}
+ ]){
+  const {context,calls}=syncSetup(overrides);await context.syncPersonalSalary();assert.equal(calls.length,0);
+ }
+});
+test('entitlement check uses only own personal row and reveals button after success',async()=>{
+ const {context,button,calls}=syncSetup({personalSalaryAccess:null});
+ await context.showPersonalSalarySync();assert.equal(calls[0][1],'nash_dom_workspaces');assert.equal(button.hidden,false);
+});
