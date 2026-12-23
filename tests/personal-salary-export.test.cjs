@@ -22,12 +22,12 @@ function setup(overrides={}){
   }}};
   let owner=true;
   const currentEntitlement=()=>owner?{user_id:'own'}:null;
-  const context={S:{month:'2027-01',tab:'mine',schemaReady:true,retentionReady:true,lastError:'',loading:false,contracts:[],products:[]},
+  const context={S:{month:'2027-01',tab:'mine',schemaReady:true,retentionReady:true,standaloneReady:true,lastError:'',loading:false,contracts:[],products:[]},
     currentUser:{id:'own'},personalSalarySnapshot:{month:'2027-01',userId:'own'},personalSalaryAccess:{userId:'own',allowed:true},personalSalarySyncBusy:false,sb,
     q:id=>id==='salaryMine'?box:buttons[id]||null,round2:n=>Math.round(n*100)/100,mineRows:()=>[{client:'SECRET CLIENT',contract_id:'PRIVATE',amount:123}],
     totals:()=>({contract:10,total:123,campbox:0,products:0,site:0,head:0}),salaryStatusTotals:()=>({confirmed:100,preliminary:23}),
     contractingSummary:id=>{assert.equal(id,'own');return {count:2,items:[{name:'PRIVATE'}]}},
-    currentMonth:()=>'2027-01',monthName:m=>m,monthControl:()=>'',esc:s=>String(s??''),money:n=>String(n),profileName:()=>'',salaryStatusSummary:()=>'',salaryLifecycle:()=>'',contractingPanel:()=>'',accrualTable:()=>'',bindMonth:()=>{},exportMineExcel:()=>{},
+    currentMonth:()=>'2027-01',monthName:m=>m,monthControl:()=>'',esc:s=>String(s??''),money:n=>String(n),profileName:()=>'',salaryStatusSummary:()=>'',salaryLifecycle:()=>'',standaloneSummary:()=>'',contractingPanel:()=>'',accrualTable:()=>'',bindMonth:()=>{},exportMineExcel:()=>{},
     confirm:()=>true,alert:x=>events.push(['alert',x]),Date,JSON,
     URL:{createObjectURL:blob=>{blobs.push(blob);return 'blob:test'},revokeObjectURL:()=>{}},
     Blob,document:{body:{appendChild:()=>{}},createElement:()=>({click(){events.push(['download',this.download])},remove(){}})},
@@ -53,7 +53,7 @@ test('blocked when different user or stale month',async()=>{
   }
 });
 test('requires own tab, complete load and confirmation',async()=>{
-  for(const extra of [{tab:'team'},{loading:true},{retentionReady:false},{schemaReady:false},{lastError:'bad'}]){
+  for(const extra of [{tab:'team'},{loading:true},{retentionReady:false},{standaloneReady:false},{schemaReady:false},{lastError:'bad'}]){
     const {context,blobs,calls}=setup();Object.assign(context.S,extra);await context.exportPersonalSalary();assert.equal(blobs.length,0);assert.equal(calls.length,0);
   }
   const {context,blobs,calls}=setup({confirm:()=>false});await context.exportPersonalSalary();assert.equal(blobs.length,0);assert.equal(mutationCalls(calls).length,0);

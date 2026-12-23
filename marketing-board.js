@@ -21,8 +21,9 @@ function model(d,month){
  const metrics=stages.map(([k,label])=>({k,label,plan:k==='requisites'?null:sum(d.daily,k+'_plan'),fact:k==='connected'?actual:sum(d.daily,k+'_fact')}));
  const members=d.members.filter(x=>d.daily.some(r=>r.user_id===x.id)||signed.some(c=>c.contractor_id===x.id)).map(x=>{const rows=d.daily.filter(r=>r.user_id===x.id);return [x.full_name||'Сотрудник',...stages.map(([k])=>k==='connected'?signed.filter(c=>c.contractor_id===x.id).length:sum(rows,k+'_fact'))]});
  const matrix=window.SalesV4Core.productMatrix(d.clients,d.contracts,d.products,d.overrides);
- const finance=window.SalesV4Core.financeSnapshot({clients:d.clients,contracts:d.contracts,charges:d.charges,payments:d.payments,openingBalances:d.openingBalances,asOf:d.cutoff,period:month});
- return {actual,target,goal,annual,yearActual,metrics,members,matrix,finance,signed};
+ const extra=window.StandaloneProducts.financeModel(d.clients,d.contracts,d.standaloneSales||[],d.standaloneEntries||[]);
+ const finance=window.SalesV4Core.financeSnapshot({clients:extra.clients,contracts:extra.contracts,charges:[...d.charges,...extra.charges],payments:[...d.payments,...extra.payments],openingBalances:d.openingBalances,asOf:d.cutoff,period:month});
+ return {actual,target,goal,annual,yearActual,metrics,members,matrix,finance,signed,financeContracts:extra.contracts};
 }
 let generation=0, controller=null;
 window.CampBoxMarketing={model};
@@ -40,7 +41,7 @@ window.campboxMarketingOpen=async function(){
  const status=e('span','Загрузка…');status.setAttribute('role','status');control.append(e('label','Месяц отчёта'),period,b('Обновить',()=>load()),status);
  const body=e('section',undefined,'market-content card pad');root.append(header,nav,control,body);
  const btns=new Map(tabs.map(([id,label])=>{let x=b(label,()=>{tab=id;render()});nav.append(x);return [id,x]}));
- const name=id=>data.clients.find(c=>c.id===id)?.client_name||'Неизвестный лагерь',cn=id=>data.contracts.find(c=>c.id===id)?.contract_number||'Без номера';
+ const name=id=>data.clients.find(c=>c.id===id)?.client_name||'Неизвестный лагерь',cn=id=>m.financeContracts.find(c=>c.id===id)?.contract_number||'Без номера';
  const percent=(fact,plan)=>plan>0?Math.round(fact/plan*100)+'%':'—';
  function heading(t){body.append(e('h2',t))}
  function filters(draw,opts){const wrap=e('div',undefined,'market-controls'),search=e('input');search.type='search';search.placeholder='Поиск по лагерю';wrap.append(search);let select=e('select');for(const [v,t] of opts){const o=e('option',t);o.value=v;select.append(o)}wrap.append(select);const list=e('div');body.append(wrap,list);const go=()=>{list.replaceChildren();draw(list,search.value.trim().toLocaleLowerCase('ru'),select.value)};search.oninput=select.onchange=go;go()}

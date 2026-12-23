@@ -4,7 +4,7 @@
 
   const S={
     ready:false,loading:false,schemaReady:true,tab:'mine',clientView:'active',clientQuery:'',month:'',
-    clients:[],contracts:[],pauses:[],products:[],payments:[],retentions:[],retentionReady:false,retentionError:'',dept:null,audit:[],config:null,lastError:''
+    clients:[],contracts:[],pauses:[],products:[],payments:[],retentions:[],retentionReady:false,retentionError:'',standalone:{sales:[],entries:[]},standaloneReady:false,dept:null,audit:[],config:null,lastError:''
   };
 
   // Export readiness is scoped to the successfully loaded salary month and user.
@@ -149,7 +149,7 @@
     root.innerHTML=
       '<div class="salary-tabs" id="salaryTabs">'+
         '<button data-salary-tab="mine" class="active">Моя зарплата</button>'+
-        '<button data-salary-tab="payments" class="salary-manager-only">Поступления</button>'+
+        '<button data-salary-tab="payments" class="salary-manager-only">Поступления</button>'+'<button data-salary-tab="standalone" class="salary-manager-only">Самостоятельные продукты</button>'+
         '<button data-salary-tab="clients" class="salary-manager-only">База клиентов</button>'+
         '<button data-salary-tab="team" class="salary-manager-only">Команда</button>'+
         '<button data-salary-tab="rules" class="salary-manager-only">Настройки мотивации</button>'+
@@ -157,7 +157,7 @@
       '</div>'+
       '<div id="salarySetup" class="salary-setup hidden"><h3>Нужно обновить таблицы Salary</h3><p>Интерфейс договорных циклов уже установлен, но Supabase ещё не обновлён. Выполни актуальный файл <b>salary_v1_migration.sql</b> целиком в SQL Editor. Он сохранит старую историю и автоматически перенесёт существующих клиентов в первый договорный цикл.</p></div>'+
       '<div id="salaryMine" class="salary-panel active"></div>'+
-      '<div id="salaryPayments" class="salary-panel salary-manager-only"></div>'+
+      '<div id="salaryPayments" class="salary-panel salary-manager-only"></div>'+'<div id="salaryStandalone" class="salary-panel salary-manager-only"></div>'+
       '<div id="salaryClients" class="salary-panel salary-manager-only"></div>'+
       '<div id="salaryTeam" class="salary-panel salary-manager-only"></div>'+
       '<div id="salaryRules" class="salary-panel salary-manager-only"></div>'+
@@ -176,10 +176,11 @@
   function renderTabs(){
     applyRoles();
     document.querySelectorAll('[data-salary-tab]').forEach(b=>b.classList.toggle('active',b.dataset.salaryTab===S.tab));
-    const map={mine:'salaryMine',payments:'salaryPayments',clients:'salaryClients',retention:'salaryRetention',team:'salaryTeam',rules:'salaryRules',history:'salaryHistory'};
+    const map={mine:'salaryMine',payments:'salaryPayments',standalone:'salaryStandalone',clients:'salaryClients',retention:'salaryRetention',team:'salaryTeam',rules:'salaryRules',history:'salaryHistory'};
     Object.entries(map).forEach(([k,id])=>q(id)?.classList.toggle('active',k===S.tab));
     if(S.tab==='mine')renderMine();
     if(S.tab==='payments')renderPayments();
+    if(S.tab==='standalone')renderStandalone();
     if(S.tab==='clients')renderClients();
     // Retention case management lives in the dedicated Sales sidebar workspace.
     if(S.tab==='team')renderTeam();
@@ -225,7 +226,7 @@
     if(!ensureRoot()&&!S.ready)return;
     if(typeof sb==='undefined'||!sb||typeof currentUser==='undefined'||!currentUser)return;
     if(S.loading)return;S.loading=true;
-    personalSalarySnapshot=null;
+    personalSalarySnapshot=null;S.standaloneReady=false;S.standalone={sales:[],entries:[]};
     try{
       const ok=await schemaProbe();if(!ok){renderAll();return}
       await syncDepartmentMonth();
@@ -247,7 +248,8 @@
       const retentionResult=await sb.from('salary_retentions').select('*').order('created_at',{ascending:false}).limit(2000);
       S.retentionReady=!retentionResult.error;S.retentionError=retentionResult.error?.message||'';
       S.retentions=retentionResult.data||[];
-      if(S.retentionReady&&res[5].data&&S.month===exportMonth&&currentUser?.id===exportUser){
+      try{S.standalone=await window.StandaloneProducts.load(sb);S.standaloneReady=true;}catch(e){S.standaloneReady=false;console.error('Standalone product load',e?.message);}
+      if(S.standaloneReady&&S.retentionReady&&res[5].data&&S.month===exportMonth&&currentUser?.id===exportUser){
         personalSalarySnapshot={month:exportMonth,userId:exportUser};
       }
 
@@ -315,6 +317,7 @@
         }
       });
     }
+    if(S.standaloneReady)rows.push(...window.StandaloneProducts.accruals(S.standalone.sales,S.standalone.entries,userId,S.month));
     rows.sort((a,b)=>String(b.date).localeCompare(String(a.date)));return rows;
   }
 
@@ -389,7 +392,7 @@
       '</div></div>'+
       '<div class="salary-kpis">'+
         '<div class="salary-kpi" data-salary-total><span>Всего расчётных начислений</span><b>'+money(t.total)+'</b><small>включая предварительные; разбивка по направлениям ниже</small></div>'+
-        '<div class="salary-kpi"><span>Контракторство</span><b>'+money(t.contract)+'</b><small>разово за каждый новый договорный цикл</small></div>'+
+        '<div class="salary-kpi"><span>Контракторство</span><b>'+money(t.contract)+'</b><small>разово за каждый новый договор подключения лагеря</small></div>'+
         '<div class="salary-kpi good"><span>CampBox · 10%</span><b>'+money(t.campbox)+'</b><small>12 месяцев, паузы и успешные удержания</small></div>'+
         '<div class="salary-kpi"><span>Доп. продукты</span><b>'+money(t.products)+'</b><small>модули и карты</small></div>'+
         '<div class="salary-kpi warn"><span>Сайты / 1% РОП</span><b>'+money(t.site+t.head)+'</b><small>сайты, сопровождение, управленческий 1%</small></div>'+
@@ -403,7 +406,7 @@
           (activeProducts.length?activeProducts.map(p=>{const c=contract(p.contract_id),cc=contractClient(c),retained=retentionAt(c.id,S.month+'-28',c.contractor_id),end=retained?retentionEnd(retained):commissionEnd(p.first_payment_date,c.id),idx=monthIndexActive(p,c,S.month+'-28');return '<div class="salary-event"><time>'+dateRu(p.first_payment_date)+'</time><div><b>'+esc(cc?.client_name||'')+' · '+esc(PRODUCTS[p.product_type]?.short||p.product_type)+'</b><small>договор '+dateRu(c.signed_date)+' · '+(c.status==='paused'?'мотивация на паузе':retained?'успешное удержание':'месяц '+(idx||1)+' из 12')+'</small></div><span class="salary-pill '+(c.status==='paused'?'warn':'good')+'">до '+dateRu(end)+'</span></div>'}).join(''):'<div class="salary-empty">Нет активных 12-месячных периодов.</div>')+
         '</div></div></div>'+
       '</div>'+
-      contractingPanel(currentUser.id)+
+      standaloneSummary(currentUser.id,rows)+contractingPanel(currentUser.id)+
       '<div class="salary-card"><div class="salary-head"><div><h2>Начисления за '+esc(monthName(S.month))+'</h2><p>Договорный цикл указан отдельно, поэтому повторное подключение не смешивается со старой историей.</p></div></div><div class="salary-body">'+accrualTable(rows)+'</div></div>';
 
     bindMonth('salaryMineMonth');q('salaryExcelBtn')?.addEventListener('click',exportMineExcel);
@@ -426,7 +429,7 @@
   // Each export must use a complete, current "My salary" view and a provisioned workspace.
   function personalSalaryReady(userId,month){
     return typeof currentUser!=='undefined'&&currentUser?.id===userId&&S.tab==='mine'&&!S.loading&&
-      S.schemaReady&&!S.lastError&&S.retentionReady&&!!personalSalarySnapshot&&
+      S.schemaReady&&!S.lastError&&S.retentionReady&&S.standaloneReady&&!!personalSalarySnapshot&&
       personalSalarySnapshot.userId===userId&&personalSalarySnapshot.month===month&&S.month===month;
   }
   function personalSalaryHasAccess(userId){
@@ -502,6 +505,7 @@
   }
 
   async function exportMineExcel(){
+    if(!S.standaloneReady){alert('Отчёт ещё не полностью загружен. Обновите страницу.');return;}
     const rows=mineRows(),t=totals(rows),name=profileName(currentUser.id);
     if(typeof XLSX==='undefined'){alert('Библиотека Excel не загрузилась. Обнови страницу и попробуй ещё раз.');return}
     const summary=[['Отчёт по зарплате CampBox'],['Сотрудник',name],['Период',monthName(S.month)],...salarySummaryRows(rows),['Примечание','Статусы начислений взяты из исходных записей. Подтверждённая сумма не означает остаток к выплате.'],[],['Категория','Расчётная сумма, включая предварительные'],['Контракторство',t.contract],['CampBox · 10%',t.campbox],['Доп. продукты',t.products],['Сайты / сопровождение',t.site],['1% руководителю',t.head]];
@@ -513,6 +517,53 @@
     XLSX.utils.book_append_sheet(wb,ws1,'Итог');XLSX.utils.book_append_sheet(wb,ws2,'Начисления');
     XLSX.writeFile(wb,'Зарплата_'+name.replace(/[^\p{L}\p{N}_-]+/gu,'_')+'_'+S.month+'.xlsx');
   }
+
+  function standaloneSummary(userId,rows){
+    if(!S.standaloneReady)return '<div class="salary-callout warn">Отдельные продукты не загрузились. Итог зарплаты может быть неполным. Обновите отчёт.</div>';
+    const sales=S.standalone.sales.filter(x=>!userId||x.seller_id===userId);
+    const total=type=>rows.filter(r=>r.standalone_product_type===type).reduce((a,r)=>a+r.amount,0);
+    const body=sales.map(x=>{const p=window.StandaloneProducts.period(x,S.standalone.entries);return '<tr><td>'+esc(x.client_name)+'</td><td>'+esc(window.StandaloneProducts.labels[x.product_type])+'</td><td>'+esc(profileName(x.seller_id))+'</td><td>'+esc(x.deal_ref)+'</td><td>'+dateRu(x.connected_on)+'</td><td>'+dateRu(p.first)+'</td><td>'+dateRu(p.end)+'</td><td>'+money(rows.filter(r=>r.standalone_sale_id===x.id).reduce((t,r)=>t+r.amount,0))+'</td></tr>'}).join('');
+    return '<div class="salary-card"><div class="salary-head"><div><h2>Самостоятельные продажи продуктов</h2><p>Не входят в план лагерей и контракторство. 8,05% фактических поступлений первые 12 календарных месяцев.</p></div></div><div class="salary-body"><div class="salary-report-preview"><div><span>МУЗ · мотивация</span><b>'+money(total('order_management'))+'</b></div><div><span>Comfort Booking · мотивация</span><b>'+money(total('comfort_booking'))+'</b></div><div><span>Продаж в месяце</span><b>'+sales.filter(x=>x.connected_on.slice(0,7)===S.month).length+'</b></div></div>'+(sales.length?'<div class="salary-table-wrap"><table class="salary-table"><thead><tr><th>Клиент</th><th>Продукт</th><th>Продавец</th><th>Договор / сделка</th><th>Подключение</th><th>Первая оплата</th><th>До (не включая)</th><th>Мотивация за месяц</th></tr></thead><tbody>'+body+'</tbody></table></div>':'<div class="salary-empty">Отдельных продаж пока нет.</div>')+'</div></div>';
+  }
+
+  let standaloneBusy=false;
+  function renderStandalone(){
+    const box=q('salaryStandalone');if(!box||!manager())return;
+    if(!S.standaloneReady){box.innerHTML='<div class="salary-callout warn">Не удалось загрузить самостоятельные продажи. Обновите страницу.</div>';return}
+    const sales=S.standalone.sales,entries=S.standalone.entries,types=window.StandaloneProducts.labels;
+    const field=(title,html)=>'<div class="salary-field"><label>'+title+'</label>'+html+'</div>';
+    const inp=(id,type,extra='')=>'<input id="'+id+'" type="'+type+'" '+extra+'>';
+    const choose=(id,opts)=>'<select id="'+id+'">'+opts+'</select>';
+    const options=(xs)=>xs.map(([v,t])=>'<option value="'+esc(v)+'">'+esc(t)+'</option>').join('');
+    const clientOpts=options([['','Новый клиент (только продукт)'],...S.clients.map(c=>[c.id,c.client_name])]);
+    const sellerOpts=options([['','Выберите продавца'],...(typeof profiles!=='undefined'?profiles:[]).filter(p=>p.active!==false&&['employee','manager'].includes(p.role)).map(p=>[p.id,p.full_name||p.email])]);
+    const saleOpts=options([['','Выберите продажу'],...sales.map(x=>[x.id,x.client_name+' · '+types[x.product_type]+' · '+x.deal_ref])]);
+    box.innerHTML='<div class="salary-card"><div class="salary-head"><div><h2>Добавить самостоятельную продажу</h2><p>Даже если клиент уже в базе, продавец продукта закрепляется отдельно. Новый клиент не создаёт карточку лагеря в КСМ и не входит в план.</p></div></div><div class="salary-body"><div class="salary-form-grid">'+
+      field('Клиент из базы',choose('stClient',clientOpts))+field('Название нового клиента',inp('stName','text','maxlength="250"'))+field('Продукт',choose('stType',options(Object.entries(types))))+field('Менеджер-продавец',choose('stSeller',sellerOpts))+field('Номер договора / ID сделки',inp('stDeal','text','maxlength="150"'))+field('Дата продажи / подключения',inp('stDate','date','value="'+todayIso()+'"'))+field('&nbsp;','<button id="stCreate" class="btn primary">Добавить продукт</button>')+'</div></div></div>'+
+      '<div class="salary-card"><div class="salary-head"><div><h2>Счёт или фактическая оплата</h2><p>Здесь вводите только отдельные продукты. Не дублируйте запись в обычных поступлениях. Сумма — расчётная база продукта, как в текущей мотивации; счёт сам по себе не начисляет премию.</p></div></div><div class="salary-body"><div class="salary-form-grid">'+
+      field('Продажа',choose('stSale',saleOpts))+field('Тип записи',choose('stKind',options([['payment','Фактическая оплата'],['invoice','Выставлен счёт']])) )+field('Дата',inp('stEntryDate','date','value="'+todayIso()+'"'))+field('Срок оплаты счёта',inp('stDue','date','disabled'))+field('Сумма, ₽',inp('stAmount','number','min="0.01" step="0.01"'))+field('Номер счёта / ID платежа',inp('stRef','text','maxlength="150"'))+field('Комментарий',inp('stComment','text','maxlength="1000"'))+field('&nbsp;','<button id="stEntryAdd" class="btn primary">Зафиксировать</button>')+'</div></div></div>'+
+      standaloneSummary(null,sales.flatMap(x=>window.StandaloneProducts.accruals([x],entries,x.seller_id,S.month)))+
+      '<div class="salary-card"><div class="salary-head"><div><h2>Реестр самостоятельных продуктов</h2><p>Счета, оплаты и исправления. Исключённые записи остаются в истории.</p></div>'+monthControl('standMonth')+'</div><div class="salary-body"><div class="salary-table-wrap"><table class="salary-table"><thead><tr><th>Дата</th><th>Клиент / продукт</th><th>Событие</th><th>Сумма</th><th>Документ</th><th>Срок</th><th>Статус</th><th></th></tr></thead><tbody>'
+      +entries.filter(e=>e.entry_date.slice(0,7)===S.month).sort((a,b)=>b.entry_date.localeCompare(a.entry_date)).map(e=>{const x=sales.find(s=>s.id===e.sale_id);return '<tr><td>'+dateRu(e.entry_date)+'</td><td>'+esc((x?.client_name||'—')+' · '+(types[x?.product_type]||'—'))+'</td><td>'+ (e.kind==='payment'?'Оплата':'Счёт')+'</td><td>'+money(e.amount)+'</td><td>'+esc(e.external_ref)+'</td><td>'+dateRu(e.due_date)+'</td><td>'+statusPill(e.status)+'</td><td>'+(e.status!=='excluded'?'<button class="btn" data-st-exclude="'+esc(e.id)+'">Исключить</button>':'—')+'</td></tr>'}).join('')+'</tbody></table></div></div></div>';
+    const val=id=>q(id)?.value||'';
+    const busy=async(fn)=>{if(standaloneBusy)return;standaloneBusy=true;try{await fn();await load()}catch(e){alert(e.message||String(e))}finally{standaloneBusy=false}};
+    q('stClient').onchange=()=>{q('stName').disabled=!!val('stClient');if(val('stClient'))q('stName').value=''};
+    q('stKind').onchange=()=>{q('stDue').disabled=val('stKind')!=='invoice';if(q('stDue').disabled)q('stDue').value=''};
+    q('stCreate').onclick=()=>busy(async()=>{
+      const c=client(val('stClient')),name=c?.client_name||val('stName').trim(),seller=val('stSeller'),deal=val('stDeal').trim(),date=val('stDate'),type=val('stType');
+      if(!name||!seller||!deal||!date||!types[type])throw Error('Заполните клиента, продукт, продавца, номер договора / ID и дату.');
+      if(c&&S.products.some(p=>p.client_id===c.id&&p.product_type===type&&p.active)&&!confirm('У клиента уже есть такое направление в обычном договоре. Это действительно другая самостоятельная продажа? Не дублируйте оплату.'))return;
+      const {error}=await sb.from('salary_product_sales').insert({client_id:c?.id||null,client_name:name,seller_id:seller,product_type:type,deal_ref:deal,connected_on:date});if(error)throw error;
+    });
+    q('stEntryAdd').onclick=()=>busy(async()=>{
+      const sale=val('stSale'),kind=val('stKind'),date=val('stEntryDate'),due=kind==='invoice'?val('stDue')||null:null,amount=Number(val('stAmount')),ref=val('stRef').trim();
+      if(!sale||!date||!Number.isFinite(amount)||amount<=0||!ref)throw Error('Выберите продажу, дату, положительную сумму и уникальный номер платежа или счёта.');
+      const {error}=await sb.from('salary_product_sale_entries').insert({sale_id:sale,kind,entry_date:date,due_date:due,amount,external_ref:ref,status:'confirmed',comment:val('stComment').trim()});if(error)throw error;
+    });
+    box.querySelectorAll('[data-st-exclude]').forEach(b=>b.onclick=()=>{if(confirm('Исключить ошибочную запись из расчётов? Она останется в аудите.'))busy(async()=>{const {error}=await sb.from('salary_product_sale_entries').update({status:'excluded'}).eq('id',b.dataset.stExclude);if(error)throw error})});
+    bindMonth('standMonth');
+  }
+  window.salaryOpenStandalone=function(){if(!manager())return;if(!S.ready)ensureRoot();S.tab='standalone';renderTabs();load()};
 
   function renderPayments(){
     const box=q('salaryPayments');if(!box||!manager())return;
@@ -912,7 +963,7 @@
       '<div class="salary-kpis"><div class="salary-kpi good"><span>Подтверждённые начисления команды</span><b>'+money(rows.reduce((n,x)=>n+salaryStatusTotals(x.rows).confirmed,0))+'</b><small>Всего расчётных, включая предварительные: '+money(all)+'</small></div><div class="salary-kpi"><span>Контракторство</span><b>'+money(contractSum)+'</b></div><div class="salary-kpi good"><span>CampBox</span><b>'+money(comm)+'</b></div><div class="salary-kpi"><span>Сотрудников</span><b>'+rows.length+'</b></div><div class="salary-kpi warn"><span>1% руководителю</span><b>'+money(head)+'</b></div></div>'+
       '<div class="salary-card"><div class="salary-head"><div><h2>Контрактинг по сотрудникам</h2><p>Количество договоров и фиксированное начисление по каждому менеджеру.</p></div></div><div class="salary-body"><div class="salary-team-cards">'+rows.map(x=>{const k=contractingSummary(x.p.id);return '<div class="salary-person"><h3>'+esc(x.p.full_name||x.p.email||'Сотрудник')+'</h3><div class="sum">'+k.count+' договоров · '+money(k.total)+'</div><small>Ставка '+money(k.rate)+'</small>'+k.items.map(z=>'<div class="salary-breakdown"><div><span>'+esc(z.name)+'</span><b>'+money(z.amount)+'</b></div></div>').join('')+'</div>'}).join('')+'</div></div></div>'+ 
       '<div class="salary-team-cards">'+rows.map(x=>{const t=totals(x.rows);return '<div class="salary-person"><h3>'+esc(x.p.full_name||x.p.email||'Сотрудник')+'</h3><div class="sum">'+money(salaryStatusTotals(x.rows).confirmed)+'</div><small>Подтверждённые начисления</small><p>Всего расчётных, включая предварительные: '+money(t.total)+'</p><small>'+x.rows.length+' начислений · ниже расчётные суммы по направлениям</small><div class="salary-breakdown"><div><span>Контракторство</span><b>'+money(t.contract)+'</b></div><div><span>CampBox</span><b>'+money(t.campbox)+'</b></div><div><span>Остальное</span><b>'+money(t.products+t.site+t.head)+'</b></div></div></div>'}).join('')+'</div>'+
-    '</div></div>';bindMonth('salaryTeamMonth');loadQualityDashboard();loadExecutiveSummary();
+    '</div></div>';box.insertAdjacentHTML('beforeend',standaloneSummary(null,rows.flatMap(x=>x.rows)));bindMonth('salaryTeamMonth');loadQualityDashboard();loadExecutiveSummary();
   }
 
   function rule(name,desc,formula,badge){return '<div class="salary-rule"><div><b>'+esc(name)+'</b><small>'+esc(desc)+'</small></div><code>'+esc(formula)+'</code><span class="salary-pill blue">'+esc(badge)+'</span></div>'}

@@ -1,0 +1,24 @@
+const assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm');
+const p=require('./standalone-products.js');
+const s1={id:'a',client_id:'camp',client_name:'Лагерь',seller_id:'sellerA',product_type:'order_management',deal_ref:'M-1',connected_on:'2026-01-01'};
+const s2={...s1,id:'b',seller_id:'sellerB',product_type:'comfort_booking',deal_ref:'CB-1'};
+const s3={...s2,id:'c',client_id:null,client_name:'Новый',deal_ref:'CB-2'};
+let n=0;function test(name,fn){fn();console.log('PASS',name);n++}
+const entry=(id,sale_id,entry_date,amount,kind='payment',status='confirmed',extra={})=>({id,sale_id,entry_date,amount,kind,status,external_ref:id,...extra});
+const rows=[entry('p1','a','2026-02-28',10000),entry('p2','a','2027-02-27',20000),entry('p3','a','2027-02-28',30000),entry('x','a','2026-01-20',10000,'payment','excluded'),entry('i1','a','2026-02-01',12000,'invoice','confirmed',{due_date:'2026-02-10'}),entry('p4','b','2026-02-20',5000),entry('i2','b','2026-02-01',5000,'invoice'),entry('p5','c','2026-02-21',7000),entry('i3','c','2026-02-01',7000,'invoice')];
+test('first actual payment not invoice or excluded payment',()=>assert.deepEqual(p.period(s1,rows),{first:'2026-02-28',end:'2027-02-28'}));
+test('805 from 10000',()=>assert.equal(p.accruals([s1,s2],rows,'sellerA','2026-02')[0].amount,805));
+test('separate seller, distinct product',()=>assert.equal(p.accruals([s1,s2],rows,'sellerB','2026-02')[0].amount,402.5));
+test('none for other users',()=>assert.equal(p.accruals([s1,s2],rows,'someone','2026-02').length,0));
+test('last day eligible, anniversary excluded',()=>assert.deepEqual(p.accruals([s1],rows,'sellerA','2027-02').map(x=>x.payment_id),['p2']));
+test('leap year clamped',()=>assert.equal(p.anniversary('2028-02-29'),'2029-02-28'));
+test('no contract bonus / owner reassignment',()=>{const r=p.accruals([s1],rows,'sellerA','2026-02')[0];assert.equal(r.contract_id,null);assert.notEqual(r.direction,'Контракторство');assert.equal(r.standalone_sale_id,s1.id)});
+const legacyClients=[{id:'camp',client_name:'Лагерь',active:true}],legacyContracts=[{id:'normal',client_id:'camp',status:'active'}];
+const f=p.financeModel(legacyClients,legacyContracts,[s1,s2,s3],rows);
+test('legacy inputs unmodified; no duplicate legacy client',()=>{assert.equal(legacyClients.length,1);assert.equal(legacyContracts.length,1);assert.equal(f.clients.length,2);assert.equal(f.contracts.length,4)});
+test('finance only confirmed payments; excludes excluded',()=>assert.equal(f.payments.length,5));
+test('same client separate product / sale keys',()=>{assert.notEqual(f.payments[0].contract_id,f.payments[3].contract_id);assert.equal(f.payments[0].client_id,'camp')});
+const code=fs.readFileSync('sales-v4.js','utf8').split("(function salesV4Panel")[0]+"})();";const ctx={window:{},module:{exports:{}}};vm.createContext(ctx);vm.runInContext(code,ctx);
+test('finance debt scoped by sale and product',()=>{const z=ctx.window.SalesV4Core.financeSnapshot({...f,asOf:'2026-02-28',period:'2026-02'});assert.equal(z.total.periodReceived,2200000);assert.equal(z.total.debt,200000);assert.equal(z.total.overdue,200000);assert.equal(z.issues.unmatched,0)});
+test('invoice only does not pay salary',()=>assert.equal(p.accruals([s1],rows.filter(r=>r.kind==='invoice'),'sellerA','2026-02').length,0));
+console.log(n+' tests passed');
