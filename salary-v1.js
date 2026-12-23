@@ -4,7 +4,7 @@
 
   const S={
     ready:false,loading:false,schemaReady:true,tab:'mine',clientView:'active',clientQuery:'',month:'',
-    clients:[],contracts:[],pauses:[],products:[],payments:[],retentions:[],retentionReady:false,retentionError:'',standalone:{sales:[],entries:[]},standaloneReady:false,dept:null,audit:[],config:null,lastError:''
+    clients:[],contracts:[],pauses:[],products:[],payments:[],retentions:[],retentionReady:false,retentionError:'',standalone:{sales:[],entries:[]},standaloneReady:false,productBonusDept:null,dept:null,audit:[],config:null,lastError:''
   };
 
   // Export readiness is scoped to the successfully loaded salary month and user.
@@ -226,7 +226,7 @@
     if(!ensureRoot()&&!S.ready)return;
     if(typeof sb==='undefined'||!sb||typeof currentUser==='undefined'||!currentUser)return;
     if(S.loading)return;S.loading=true;
-    personalSalarySnapshot=null;S.standaloneReady=false;S.standalone={sales:[],entries:[]};
+    personalSalarySnapshot=null;S.productBonusDept=null;S.standaloneReady=false;S.standalone={sales:[],entries:[]};
     try{
       const ok=await schemaProbe();if(!ok){renderAll();return}
       await syncDepartmentMonth();
@@ -243,13 +243,13 @@
       ];
       if(manager())tasks.push(sb.from('salary_audit').select('*').order('created_at',{ascending:false}).limit(150));
       const res=await Promise.all(tasks);for(const r of res){if(r.error)throw r.error}
-      S.clients=res[0].data||[];S.contracts=res[1].data||[];S.pauses=res[2].data||[];S.products=res[3].data||[];S.payments=res[4].data||[];S.dept=res[5].data||S.dept;S.config=res[6].data||null;S.audit=manager()?(res[7]?.data||[]):[];
+      S.clients=res[0].data||[];S.contracts=res[1].data||[];S.pauses=res[2].data||[];S.products=res[3].data||[];S.payments=res[4].data||[];S.dept=res[5].data||S.dept;S.productBonusDept=res[5].data||null;S.config=res[6].data||null;S.audit=manager()?(res[7]?.data||[]):[];
       // Optional until the separate retention migration is applied.
       const retentionResult=await sb.from('salary_retentions').select('*').order('created_at',{ascending:false}).limit(2000);
       S.retentionReady=!retentionResult.error;S.retentionError=retentionResult.error?.message||'';
       S.retentions=retentionResult.data||[];
       try{S.standalone=await window.StandaloneProducts.load(sb);S.standaloneReady=true;}catch(e){S.standaloneReady=false;console.error('Standalone product load',e?.message);}
-      if(S.standaloneReady&&S.retentionReady&&res[5].data&&S.month===exportMonth&&currentUser?.id===exportUser){
+      if(S.standaloneReady&&S.retentionReady&&res[5].data&&S.month===exportMonth&&currentUser?.id===exportUser&&(exportMonth<'2026-12'||!S.standalone.sales.some(x=>x.seller_id===exportUser&&x.connected_on.slice(0,7)===exportMonth)||window.StandaloneProducts.connectionRate(S.productBonusDept,exportMonth))){
         personalSalarySnapshot={month:exportMonth,userId:exportUser};
       }
 
@@ -317,7 +317,7 @@
         }
       });
     }
-    if(S.standaloneReady)rows.push(...window.StandaloneProducts.accruals(S.standalone.sales,S.standalone.entries,userId,S.month));
+    if(S.standaloneReady)rows.push(...window.StandaloneProducts.accruals(S.standalone.sales,S.standalone.entries,userId,S.month),...window.StandaloneProducts.connectionBonuses(S.standalone.sales,userId,S.month,S.productBonusDept));
     rows.sort((a,b)=>String(b.date).localeCompare(String(a.date)));return rows;
   }
 
@@ -521,9 +521,11 @@
   function standaloneSummary(userId,rows){
     if(!S.standaloneReady)return '<div class="salary-callout warn">Отдельные продукты не загрузились. Итог зарплаты может быть неполным. Обновите отчёт.</div>';
     const sales=S.standalone.sales.filter(x=>!userId||x.seller_id===userId);
-    const total=type=>rows.filter(r=>r.standalone_product_type===type).reduce((a,r)=>a+r.amount,0);
+    const total=type=>rows.filter(r=>r.standalone_product_type===type&&!r.standalone_connection_bonus).reduce((a,r)=>a+r.amount,0);
+    const bonus=rows.filter(r=>r.standalone_connection_bonus),bonusTotal=bonus.reduce((a,r)=>a+r.amount,0),plan=window.StandaloneProducts.connectionRate(S.productBonusDept,S.month);
+    const rateText=plan?money(plan.rate)+' за подключение · командный план '+plan.actual+' / '+plan.target+(plan.finalized?' · закрыто':' · предварительно'):(S.month<'2026-12'?'Премия действует с декабря 2026':'Нет подтверждённого месячного плана команды');
     const body=sales.map(x=>{const p=window.StandaloneProducts.period(x,S.standalone.entries);return '<tr><td>'+esc(x.client_name)+'</td><td>'+esc(window.StandaloneProducts.labels[x.product_type])+'</td><td>'+esc(profileName(x.seller_id))+'</td><td>'+esc(x.deal_ref)+'</td><td>'+dateRu(x.connected_on)+'</td><td>'+dateRu(p.first)+'</td><td>'+dateRu(p.end)+'</td><td>'+money(rows.filter(r=>r.standalone_sale_id===x.id).reduce((t,r)=>t+r.amount,0))+'</td></tr>'}).join('');
-    return '<div class="salary-card"><div class="salary-head"><div><h2>Самостоятельные продажи продуктов</h2><p>Не входят в план лагерей и контракторство. 8,05% фактических поступлений первые 12 календарных месяцев.</p></div></div><div class="salary-body"><div class="salary-report-preview"><div><span>МУЗ · мотивация</span><b>'+money(total('order_management'))+'</b></div><div><span>Comfort Booking · мотивация</span><b>'+money(total('comfort_booking'))+'</b></div><div><span>Продаж в месяце</span><b>'+sales.filter(x=>x.connected_on.slice(0,7)===S.month).length+'</b></div></div>'+(sales.length?'<div class="salary-table-wrap"><table class="salary-table"><thead><tr><th>Клиент</th><th>Продукт</th><th>Продавец</th><th>Договор / сделка</th><th>Подключение</th><th>Первая оплата</th><th>До (не включая)</th><th>Мотивация за месяц</th></tr></thead><tbody>'+body+'</tbody></table></div>':'<div class="salary-empty">Отдельных продаж пока нет.</div>')+'</div></div>';
+    return '<div class="salary-card"><div class="salary-head"><div><h2>Самостоятельные продажи продуктов</h2><p>Не входят в план лагерей и контракторство. 8,05% фактических поступлений за 12 месяцев + разовая премия 500/2 500 ₽ за фактическое подключение. Ставка зависит только от месячного плана отдела. До закрытия месяца премия предварительная; поздний ввод не меняет закрытую премию.</p></div></div><div class="salary-body"><div class="salary-report-preview"><div><span>МУЗ · мотивация</span><b>'+money(total('order_management'))+'</b></div><div><span>Comfort Booking · мотивация</span><b>'+money(total('comfort_booking'))+'</b></div><div><span>Продаж в месяце</span><b>'+sales.filter(x=>x.connected_on.slice(0,7)===S.month).length+'</b></div><div><span>Премия за подключение</span><b>'+money(bonusTotal)+'</b><small>'+esc(rateText)+'</small></div></div>'+(sales.length?'<div class="salary-table-wrap"><table class="salary-table"><thead><tr><th>Клиент</th><th>Продукт</th><th>Продавец</th><th>Договор / сделка</th><th>Подключение</th><th>Первая оплата</th><th>До (не включая)</th><th>Мотивация за месяц</th></tr></thead><tbody>'+body+'</tbody></table></div>':'<div class="salary-empty">Отдельных продаж пока нет.</div>')+'</div></div>';
   }
 
   let standaloneBusy=false;
@@ -538,11 +540,11 @@
     const clientOpts=options([['','Новый клиент (только продукт)'],...S.clients.map(c=>[c.id,c.client_name])]);
     const sellerOpts=options([['','Выберите продавца'],...(typeof profiles!=='undefined'?profiles:[]).filter(p=>p.active!==false&&['employee','manager'].includes(p.role)).map(p=>[p.id,p.full_name||p.email])]);
     const saleOpts=options([['','Выберите продажу'],...sales.map(x=>[x.id,x.client_name+' · '+types[x.product_type]+' · '+x.deal_ref])]);
-    box.innerHTML='<div class="salary-card"><div class="salary-head"><div><h2>Добавить самостоятельную продажу</h2><p>Даже если клиент уже в базе, продавец продукта закрепляется отдельно. Новый клиент не создаёт карточку лагеря в КСМ и не входит в план.</p></div></div><div class="salary-body"><div class="salary-form-grid">'+
-      field('Клиент из базы',choose('stClient',clientOpts))+field('Название нового клиента',inp('stName','text','maxlength="250"'))+field('Продукт',choose('stType',options(Object.entries(types))))+field('Менеджер-продавец',choose('stSeller',sellerOpts))+field('Номер договора / ID сделки',inp('stDeal','text','maxlength="150"'))+field('Дата продажи / подключения',inp('stDate','date','value="'+todayIso()+'"'))+field('&nbsp;','<button id="stCreate" class="btn primary">Добавить продукт</button>')+'</div></div></div>'+
-      '<div class="salary-card"><div class="salary-head"><div><h2>Счёт или фактическая оплата</h2><p>Здесь вводите только отдельные продукты. Не дублируйте запись в обычных поступлениях. Сумма — расчётная база продукта, как в текущей мотивации; счёт сам по себе не начисляет премию.</p></div></div><div class="salary-body"><div class="salary-form-grid">'+
+    box.innerHTML='<div class="salary-card"><div class="salary-head"><div><h2>Добавить самостоятельную продажу</h2><p>Даже если клиент уже в базе, продавец продукта закрепляется отдельно. Новый клиент не создаёт карточку лагеря в КСМ и не входит в план. Фикс 500/2 500 ₽ считается один раз по фактической дате подключения.</p></div></div><div class="salary-body"><div class="salary-form-grid">'+
+      field('Клиент из базы',choose('stClient',clientOpts))+field('Название нового клиента',inp('stName','text','maxlength="250"'))+field('Продукт',choose('stType',options(Object.entries(types))))+field('Менеджер-продавец',choose('stSeller',sellerOpts))+field('Номер договора / ID сделки',inp('stDeal','text','maxlength="150"'))+field('Дата фактического подключения',inp('stDate','date','value="'+todayIso()+'"'))+field('&nbsp;','<button id="stCreate" class="btn primary">Добавить продукт</button>')+'</div></div></div>'+
+      '<div class="salary-card"><div class="salary-head"><div><h2>Счёт или фактическая оплата</h2><p>Здесь вводите только отдельные продукты. Не дублируйте запись в обычных поступлениях. Сумма — расчётная база продукта, как в текущей мотивации; счёт сам по себе не начисляет 8,05%; фикс за подключение считается по дате фактического подключения.</p></div></div><div class="salary-body"><div class="salary-form-grid">'+
       field('Продажа',choose('stSale',saleOpts))+field('Тип записи',choose('stKind',options([['payment','Фактическая оплата'],['invoice','Выставлен счёт']])) )+field('Дата',inp('stEntryDate','date','value="'+todayIso()+'"'))+field('Срок оплаты счёта',inp('stDue','date','disabled'))+field('Сумма, ₽',inp('stAmount','number','min="0.01" step="0.01"'))+field('Номер счёта / ID платежа',inp('stRef','text','maxlength="150"'))+field('Комментарий',inp('stComment','text','maxlength="1000"'))+field('&nbsp;','<button id="stEntryAdd" class="btn primary">Зафиксировать</button>')+'</div></div></div>'+
-      standaloneSummary(null,sales.flatMap(x=>window.StandaloneProducts.accruals([x],entries,x.seller_id,S.month)))+
+      standaloneSummary(null,sales.flatMap(x=>[...window.StandaloneProducts.accruals([x],entries,x.seller_id,S.month),...window.StandaloneProducts.connectionBonuses([x],x.seller_id,S.month,S.productBonusDept)]))+
       '<div class="salary-card"><div class="salary-head"><div><h2>Реестр самостоятельных продуктов</h2><p>Счета, оплаты и исправления. Исключённые записи остаются в истории.</p></div>'+monthControl('standMonth')+'</div><div class="salary-body"><div class="salary-table-wrap"><table class="salary-table"><thead><tr><th>Дата</th><th>Клиент / продукт</th><th>Событие</th><th>Сумма</th><th>Документ</th><th>Срок</th><th>Статус</th><th></th></tr></thead><tbody>'
       +entries.filter(e=>e.entry_date.slice(0,7)===S.month).sort((a,b)=>b.entry_date.localeCompare(a.entry_date)).map(e=>{const x=sales.find(s=>s.id===e.sale_id);return '<tr><td>'+dateRu(e.entry_date)+'</td><td>'+esc((x?.client_name||'—')+' · '+(types[x?.product_type]||'—'))+'</td><td>'+ (e.kind==='payment'?'Оплата':'Счёт')+'</td><td>'+money(e.amount)+'</td><td>'+esc(e.external_ref)+'</td><td>'+dateRu(e.due_date)+'</td><td>'+statusPill(e.status)+'</td><td>'+(e.status!=='excluded'?'<button class="btn" data-st-exclude="'+esc(e.id)+'">Исключить</button>':'—')+'</td></tr>'}).join('')+'</tbody></table></div></div></div>';
     const val=id=>q(id)?.value||'';
@@ -980,6 +982,7 @@
         rule('CampBox / комиссия','Сумма вводится с НДС. 10% считается от суммы без НДС. 12 месяцев продлеваются на паузы.','(платёж / (1 + НДС)) × 10%','12 мес. + паузы')+
         rule('Order Management','8,05% от оплаты, 12 месяцев продлеваются на паузы.','платёж × 8,05%','12 мес. + паузы')+
         rule('Comfort Booking','8,05% от оплаты, 12 месяцев продлеваются на паузы.','платёж × 8,05%','12 мес. + паузы')+
+        rule('Самостоятельное подключение МУЗ / Comfort Booking','Разовая премия продавцу по фактической дате подключения. Личный план не влияет на ставку. По лагерям правила прежние.','команда < 100% минимума: 500 ₽ · ≥ 100%: 2 500 ₽','1 раз / продукт')+
         rule('Оплата первого счёта за сайт','11% от суммы первого оплаченного счёта за разработку сайта без НДС.','платёж №1 × 11%','1 раз / договор')+
         rule('Запуск сайта в живой режим','После публикации работающего сайта. Независимо от платежа.','фикс 4 025 ₽','1 раз / договор')+
         rule('Последующие платежи за сайт','Действующая ставка на платежи со второго.','платёж №2+ × 8,05%','по платежам')+

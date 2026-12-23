@@ -29,6 +29,28 @@
     }
     return rows;
   }
+  // Starting December 2026, the connection bonus is a second, one-off
+  // reward for the independent product's seller, not CampBox contracting.
+  const bonusStartMonth='2026-12';
+  function connectionRate(department,forMonth){
+    if(forMonth<bonusStartMonth||!department||month(department.month)!==forMonth)return null;
+    const target=Number(department.target_plan),actual=Number(department.actual_sales);
+    if(!Number.isFinite(target)||target<=0||!Number.isFinite(actual)||actual<0)return null;
+    return {rate:actual>=target?2500:500,target,actual,finalized:department.finalized===true,closedAt:department.updated_at||null};
+  }
+  function connectionBonuses(sales,userId,forMonth,department){
+    const plan=connectionRate(department,forMonth);
+    if(!plan)return [];
+    const seen=new Set(),rows=[];
+    for(const s of sales){
+      if(!s.id||seen.has(s.id)||s.seller_id!==userId||!valid(s.product_type)||month(s.connected_on)!==forMonth)continue;
+      // Do not change closed salary history with product deals recorded later.
+      if(plan.finalized&&(!plan.closedAt||!s.created_at||!Number.isFinite(Date.parse(s.created_at))||!Number.isFinite(Date.parse(plan.closedAt))||Date.parse(s.created_at)>Date.parse(plan.closedAt)))continue;
+      seen.add(s.id);
+      rows.push({date:s.connected_on,client:s.client_name,direction:'Подключение · '+labels[s.product_type],event:'Разовая премия за подключение',base:0,rate:plan.rate.toLocaleString('ru-RU')+' ₽',formula:'1 подключение × '+plan.rate.toLocaleString('ru-RU')+' ₽',amount:plan.rate,status:plan.finalized?'confirmed':'preliminary',note:'План команды: '+plan.actual+' из '+plan.target+' · '+s.deal_ref,contract_id:null,contract_signed:s.connected_on,standalone_product_type:s.product_type,standalone_sale_id:s.id,standalone_connection_bonus:true});
+    }
+    return rows;
+  }
   function financeModel(clients,contracts,sales,entries){
     const cs=clients.slice(),cts=contracts.slice(),charges=[],payments=[],saleMap=new Map();
     const known=new Set(cs.map(c=>c.id));
@@ -53,7 +75,7 @@
     async function all(table,cols){const result=[];for(let i=0;i<100000;i+=500){const {data,error}=await sb.from(table).select(cols).order('id').range(i,i+499);if(error)throw error;result.push(...data);if(data.length<500)return result;}throw Error('Слишком много записей самостоятельных продуктов');}
     const [sales,entries]=await Promise.all([all('salary_product_sales','id,client_id,client_name,seller_id,product_type,deal_ref,connected_on,created_at'),all('salary_product_sale_entries','id,sale_id,kind,entry_date,due_date,amount,external_ref,status,comment,created_at')]);return {sales,entries};
   }
-  const api={labels,anniversary,period,accruals,financeModel,load};
+  const api={labels,anniversary,period,accruals,connectionRate,connectionBonuses,financeModel,load};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   if(root)root.StandaloneProducts=api;
 })(typeof window!=='undefined'?window:null);
