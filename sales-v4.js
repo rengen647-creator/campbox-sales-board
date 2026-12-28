@@ -165,7 +165,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     const rows=[];for(let i=0;i<100000;i+=500){let q=sb.from(table).select(columns).order(order);if(secondOrder)q=q.order(secondOrder);const {data,error}=await q.range(i,i+499);if(error)throw error;rows.push(...data);if(data.length<500)return rows}throw Error('Лимит выборки превышен');
   }
   async function request(q){const {data,error}=await q;if(error)throw error;return data}
-  let epoch=0,directionSaving=false;
+  let epoch=0,directionSaving=false,managementSaving=false;
   function authorized(){return typeof isManager==='function'&&isManager()&&currentProfile?.active===true&&!!currentUser?.id;}
   const routes={'v4-overview':'overview','v4-clients':'clients','v4-products':'products','v4-audit':'audit',finance:'register'};
   function mount(route){
@@ -180,11 +180,26 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     let data=null,register=null,closed=null,selectedMonth=month(),view=routes[route],clientId='',contractId='';
     const cockpitTabs=[['overview','Сводка'],['annual','План-факт'],['money','Финансы'],['clientmoney','Клиенты и долги'],['debt','Должники'],['coverage','Продукты']];
     let planningYear=null,planningMonth=null,invoiceMonth=selectedMonth,debtEntry='';
+    let directionViewUpdate=null,managementViewUpdate=null;
+    const managementPlanUpdates=new Map(),directionPlanUpdates=new Map();
+    const managementKey=r=>r.year+':'+r.month_no,directionKey=r=>r.direction+':'+r.year+':'+r.month_no;
+    function mergePlanRows(rows,updates,key){const map=new Map(rows.map(r=>[key(r),r]));for(const r of updates.values())map.set(key(r),r);return [...map.values()]}
+    // Update only the relevant plan block synchronously, preserving viewport and table scroll.
+    function keepPlanPosition(host,draw){
+      const x=window.scrollX,y=window.scrollY,focus=document.activeElement,focusLabel=host.contains(focus)?focus?.getAttribute('aria-label'):null;
+      const selector='.sales-v4-scroll,.sales-v5-tabs';const positions=[...host.querySelectorAll(selector)].map(e=>[e.scrollLeft,e.scrollTop]);
+      const ancestors=[];for(let p=host.parentElement;p;p=p.parentElement)ancestors.push([p,p.scrollLeft,p.scrollTop]);
+      draw();if(!host.isConnected)return;
+      [...host.querySelectorAll(selector)].forEach((e,i)=>{if(positions[i]){e.scrollLeft=positions[i][0];e.scrollTop=positions[i][1]}});
+      if(focusLabel){[...host.querySelectorAll('[aria-label]')].find(e=>e.getAttribute('aria-label')===focusLabel)?.focus({preventScroll:true})}
+      for(const [p,left,top] of ancestors){if(p.isConnected){p.scrollLeft=left;p.scrollTop=top}}
+      if(window.scrollX!==x||window.scrollY!==y)window.scrollTo({left:x,top:y,behavior:'instant'});
+    }
     if(route==='v4-overview'){actions.classList.add('sales-v4-cockpit-actions');content.id='salesV4CockpitContent';}
     const showError=e=>{if(active())status.textContent='Ошибка: '+(e?.message||String(e))};
     const run=fn=>async()=>{if(!active())return;try{status.textContent='Загрузка…';await fn();if(active())status.textContent='Готово'}catch(e){showError(e)}};
     async function refresh(){
-      financeData=null;invalidateDirectionData();
+      financeData=null;invalidateDirectionData();managementPlanUpdates.clear();
       const [clients,contracts,products,terms,crm,overrides]=await Promise.all([
         all('salary_clients','id,client_name,active,contract_number'),all('salary_contracts','id,client_id,contract_number,status,signed_date,credited_date'),
         all('salary_client_products','id,contract_id,client_id,product_type,active'),
@@ -203,7 +218,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       }
       const tools=el('div',undefined,'sales-v5-toolbar');const reload=button('Обновить',run(refresh));reload.classList.add('sales-v4-cockpit-refresh');tools.append(reload);if(route==='v4-overview'){const access=button('Управление доступами',()=>{if(authorized()&&typeof openAccess==='function')openAccess()});tools.append(access)}actions.append(tools)
     }
-    function render(){if(!active())return;section.dataset.view=view;tabs();content.replaceChildren();if(route==='finance'){const legacy={receipts:'payments',ledger:'charges',receiptstats:'summary'}[view];host.toggleAttribute('data-v4-billing-only',!legacy);if(legacy){window.salesFinanceSelectTab?.(legacy);content.append(el('p','Обычные договоры: отдельные продажи МУЗ и Comfort Booking отражаются в объединённой дебиторке и в реестре самостоятельных продуктов.','sales-v4-muted'),button('Самостоятельные продукты',()=>{window.v13Go('salary');window.salaryOpenStandalone?.()}));return;}}if(!data){const loading=el('div',undefined,'sales-v5-skeleton');loading.setAttribute('aria-label','Загрузка данных');for(let i=0;i<4;i++)loading.append(el('div'));content.append(loading,el('p','Если данные не загрузились, нажмите «Обновить».','sales-v4-muted'));return}if(view==='overview')renderOverview();else if(view==='annual')renderAnnualPlan();else if(view==='money')renderFinanceDashboard(true,'summary');else if(view==='clientmoney')renderFinanceDashboard(true,'clients');else if(view==='coverage')renderCoverage();else if(view==='register')renderProductReport();else if(view==='bulkreceipts')renderBulkReceipts();else if(view==='minimum')renderRegister();else if(view==='terms')renderTerms();else if(view==='debt')renderDebt();else if(view==='opening')renderOpeningBalances();else if(view==='clients')renderClients();else if(view==='audit')renderAudit();else renderProducts();}
+    function render(){if(!active())return;directionViewUpdate=null;managementViewUpdate=null;section.dataset.view=view;tabs();content.replaceChildren();if(route==='finance'){const legacy={receipts:'payments',ledger:'charges',receiptstats:'summary'}[view];host.toggleAttribute('data-v4-billing-only',!legacy);if(legacy){window.salesFinanceSelectTab?.(legacy);content.append(el('p','Обычные договоры: отдельные продажи МУЗ и Comfort Booking отражаются в объединённой дебиторке и в реестре самостоятельных продуктов.','sales-v4-muted'),button('Самостоятельные продукты',()=>{window.v13Go('salary');window.salaryOpenStandalone?.()}));return;}}if(!data){const loading=el('div',undefined,'sales-v5-skeleton');loading.setAttribute('aria-label','Загрузка данных');for(let i=0;i<4;i++)loading.append(el('div'));content.append(loading,el('p','Если данные не загрузились, нажмите «Обновить».','sales-v4-muted'));return}if(view==='overview')renderOverview();else if(view==='annual')renderAnnualPlan();else if(view==='money')renderFinanceDashboard(true,'summary');else if(view==='clientmoney')renderFinanceDashboard(true,'clients');else if(view==='coverage')renderCoverage();else if(view==='register')renderProductReport();else if(view==='bulkreceipts')renderBulkReceipts();else if(view==='minimum')renderRegister();else if(view==='terms')renderTerms();else if(view==='debt')renderDebt();else if(view==='opening')renderOpeningBalances();else if(view==='clients')renderClients();else if(view==='audit')renderAudit();else renderProducts();}
     function table(headers,rows){const wrap=el('div',undefined,'sales-v4-scroll');wrap.tabIndex=0;wrap.setAttribute('aria-label','Таблица: '+headers.slice(0,3).join(', '));const t=el('table');const head=el('thead'),hr=el('tr'),body=el('tbody');const numeric=h=>/сумма|начислен|получено|поступило|остаток|просрочено|задолженность|без ндс|^ндс$|итого|^факт$|^цель$|выполнение|отклонение|накопительно|подключено|не предложен|в работе|не проверено/i.test(h)&&!/карточка|статус|период|срок|дата/i.test(h);let order=-1,dir=1;const cells=[];function value(td){const s=td.textContent.trim();if(/^[+−-]?[\d\s\u00a0\u202f]+(?:[,.]\d+)?\s*(?:₽|%)?$/.test(s))return Number(s.replace(/[\s\u00a0\u202f₽%]/g,'').replace(',','.').replace('−','-'));return s}for(const [i,h] of headers.entries()){const th=el('th');th.scope='col';if(numeric(h))th.classList.add('sales-v5-num');if(!h||/карточка|действия|редактирование/i.test(h)){th.textContent=h}else{const b=button(h,()=>{dir=order===i?-dir:1;order=i;for(const c of cells)c.removeAttribute('aria-sort');th.setAttribute('aria-sort',dir===1?'ascending':'descending');const items=[...body.rows];items.sort((a,b)=>{const x=value(a.cells[i]),y=value(b.cells[i]);return dir*(typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y),'ru',{numeric:true}))});body.append(...items)});b.className='sales-v5-sort';b.setAttribute('aria-label','Сортировать: '+h);th.append(b)}cells.push(th);hr.append(th)}head.append(hr);t.append(head);for(const row of rows){const tr=el('tr');for(const [i,x] of row.entries()){const td=el('td');if(numeric(headers[i]||''))td.classList.add('sales-v5-num');if(x instanceof Node)td.append(x);else td.textContent=x??'';tr.append(td)}body.append(tr)}t.append(body);wrap.append(t);if(/лагерь|клиент/i.test(headers[0]))wrap.classList.add('sales-v5-sticky-name');if(!rows.length){const empty=el('p','Нет записей','sales-v5-empty');wrap.append(empty)}return wrap;}
     const name=id=>data.clients.find(x=>x.id===id)?.client_name||'Неизвестный лагерь';
     const todayMsk=()=>new Date(Date.now()+3*3600000).toISOString().slice(0,10);
@@ -262,11 +277,10 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       const rows=[];for(let i=0;i<100000;i+=500){const part=await request(sb.from('sales_v4_direction_plans').select('direction,year,month_no,value,updated_at').order('direction').order('year').order('month_no').range(i,i+499));rows.push(...part);if(part.length<500)return rows}throw Error('Лимит выборки планов превышен');
     }
     // A slow request from a previous refresh may not replace newer data.
-    function invalidateDirectionData(){directionGen++;directionData=null;directionPending=null}
-    function announceDirectionChange(message){
-      invalidateDirectionData();
+    function invalidateDirectionData(){directionGen++;directionData=null;directionPending=null;directionPlanUpdates.clear()}
+    function announceDirectionChange(message,planRow=null){
       if(!authorized()||currentUser.id!==owner)return;
-      document.getElementById('salesV4Panel')?.salesV4DirectionsChanged?.(message);
+      document.getElementById('salesV4Panel')?.salesV4DirectionsChanged?.(message,planRow);
     }
     function loadDirectionData(){
       if(directionData)return Promise.resolve(directionData);
@@ -277,7 +291,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
         all('sales_v4_website_sales','id,client_id,client_name,seller_id,contract_number,signed_on,site_count,status,change_reason,revision'),
         all('salary_product_sales','id,product_type,connected_on'),
         all('profiles','id,full_name,role,active')
-      ]).then(([plans,sites,standalone,members])=>{if(!active()||gen!==directionGen)throw Error('Данные обновлены, повторите действие');return directionData={plans,sites,standalone,members}})
+      ]).then(([plans,sites,standalone,members])=>{if(!active()||gen!==directionGen)throw Error('Данные обновлены, повторите действие');const merged=mergePlanRows(plans,directionPlanUpdates,directionKey);directionPlanUpdates.clear();return directionData={plans:merged,sites,standalone,members}})
       .finally(()=>{if(directionPending===pending)directionPending=null});
       directionPending=pending;return pending;
     }
@@ -288,20 +302,23 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     }
     function renderDirectionOverview(host,year,monthNo){
       host.append(el('p','Загрузка отдельных планов…','sales-v4-muted'));
-      (async()=>{try{const d=await loadDirectionData();if(!active()||!host.isConnected)return;
+      let seq=0;
+      function draw(d){
         host.replaceChildren(el('h3','Новые направления'));
         for(const [code,spec] of Object.entries(directionSpecs)){
           const m=core.directionPlanModel(code,year,todayMsk(),d.plans,d.sites,d.standalone);
           host.append(directionProgress(spec.title+' · год',m.total,m.annual),directionProgress(spec.title+' · месяц',m.facts[monthNo-1],m.goals[monthNo-1]));
         }
-      }catch(e){if(host.isConnected)host.replaceChildren(el('p','Не удалось загрузить отдельные планы: '+e.message,'sales-v4-muted'))}})();
+      }
+      directionViewUpdate=async()=>{const token=++seq;try{const d=await loadDirectionData();if(!active()||!host.isConnected||token!==seq)return;keepPlanPosition(host,()=>draw(d))}catch(e){if(active()&&host.isConnected&&token===seq)status.textContent='Не удалось обновить отдельные планы: '+e.message}};directionViewUpdate();
     }
     function renderDirectionPlanning(host,year,monthNo,months){
       host.className='sales-v4-direction-plan';
       host.append(el('h3','Отдельные планы продаж'),el('p','Загрузка…'));
-      (async()=>{try{
-        const d=await loadDirectionData();if(!active()||!host.isConnected)return;draw(d);
-      }catch(e){if(host.isConnected)host.replaceChildren(el('h3','Отдельные планы продаж'),el('p','Не удалось загрузить: '+e.message),button('Повторить',()=>{host.replaceChildren();invalidateDirectionData();renderDirectionPlanning(host,year,monthNo,months)}))}})();
+      let seq=0,displayed=false;
+      directionViewUpdate=async row=>{if(displayed&&row&&(row.year!==year||row.direction!==planningDirection))return;const token=++seq;try{
+        const d=await loadDirectionData();if(!active()||!host.isConnected||token!==seq)return;keepPlanPosition(host,()=>draw(d));displayed=true;
+      }catch(e){if(!active()||!host.isConnected||token!==seq)return;if(displayed)status.textContent='Не удалось обновить: '+e.message;else host.replaceChildren(el('h3','Отдельные планы продаж'),el('p','Не удалось загрузить: '+e.message),button('Повторить',()=>{invalidateDirectionData();directionViewUpdate?.()}))}};directionViewUpdate();
       function draw(d){
         if(!active()||!host.isConnected)return;host.replaceChildren();
         const code=planningDirection,spec=directionSpecs[code];
@@ -346,7 +363,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
         try{
           const row={direction:code,year:y,month_no:m,value:n,updated_by:currentUser.id,updated_at:new Date().toISOString()};
           await request(sb.from('sales_v4_direction_plans').upsert(row,{onConflict:'direction,year,month_no'}));
-          if(w?.dialog.isConnected)w.dialog.close();announceDirectionChange('Отдельный план сохранён');
+          if(w?.dialog.isConnected)w.dialog.close();announceDirectionChange('Отдельный план сохранён',row);
         }catch(e){if(error.isConnected)error.textContent='Не удалось сохранить план: '+e.message}
         finally{directionSaving=false;btn.disabled=false;if(w)w.cancel.disabled=false}
       }
@@ -405,8 +422,9 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     }
     function renderAnnualPlan(){
       const host=el('section',undefined,'sales-v4-annual');content.append(host);
-      host.append(el('h3','Годовой план и ежемесячные цели'),el('p','Загрузка плана…'));
-      const current=todayMsk(),cy=Number(current.slice(0,4));let year=planningYear??cy,monthNo=planningMonth??Number(current.slice(5,7)),plans=[],operational=[],loading=false;
+      const campHost=el('div');let directionHost=el('section');host.append(campHost,directionHost);
+      campHost.append(el('h3','Годовой план и ежемесячные цели'),el('p','Загрузка плана…'));
+      const current=todayMsk(),cy=Number(current.slice(0,4));let year=planningYear??cy,monthNo=planningMonth??Number(current.slice(5,7)),plans=[],operational=[];
       const months=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
       const fmt=n=>n==null?'Не задан':String(n);
       const pct=(f,p)=>p>0?Math.round(f/p*100)+'%':'—';
@@ -414,41 +432,43 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       const reference=(y,m)=>operational.find(p=>p.month===y+'-'+String(m).padStart(2,'0')+'-01')?.target_plan;
       function goal(y,m){return stored(y,m)?.value??reference(y,m)??null}
       function facts(y){const counts=Array(12).fill(0);for(const c of data.contracts){const date=c.credited_date||c.signed_date||'';if(c.status==='terminated'||date.slice(0,4)!==String(y)||date>current)continue;const m=Number(date.slice(5,7));if(m>=1&&m<=12)counts[m-1]++;}return counts}
-      function draw(){
+      function drawCamp(){
         if(!active()||!host.isConnected)return;
-        host.replaceChildren();
+        campHost.replaceChildren();
         const head=el('div',undefined,'sales-v4-dialog-head sales-v5-plan-heading');head.append(el('h3','Годовой план и ежемесячные цели'));
-        const picker=select(Array.from({length:6},(_,i)=>[String(cy+2-i),String(cy+2-i)]),String(year));picker.setAttribute('aria-label','Год плана');picker.onchange=()=>{year=Number(picker.value);planningYear=year;draw()};picker.classList.add('sales-v5-period-picker');const jump=button('Планы сайтов и Comfort Booking',()=>host.querySelector('.sales-v4-direction-plan')?.scrollIntoView({block:'start'}));jump.classList.add('sales-v5-quiet-link');head.append(picker,jump);host.append(head);
+        const picker=select(Array.from({length:6},(_,i)=>[String(cy+2-i),String(cy+2-i)]),String(year));picker.setAttribute('aria-label','Год плана');picker.onchange=()=>{year=Number(picker.value);planningYear=year;draw()};picker.classList.add('sales-v5-period-picker');const jump=button('Планы сайтов и Comfort Booking',()=>host.querySelector('.sales-v4-direction-plan')?.scrollIntoView({block:'start'}));jump.classList.add('sales-v5-quiet-link');head.append(picker,jump);campHost.append(head);
         const actual=facts(year),total=actual.reduce((s,n)=>s+n,0),annual=stored(year,0)?.value??null,goals=months.map((_,i)=>goal(year,i+1)),goalSum=goals.reduce((s,n)=>s+(n??0),0);
         const configured=goals.filter(n=>n!==null).length,remaining=annual===null?null:Math.max(0,annual-total);
         const currentMonth=Number(current.slice(5,7));const elapsed=year<cy?12:year>cy?0:currentMonth-1;
         const passedFact=actual.slice(0,elapsed).reduce((s,n)=>s+n,0),passedGoals=goals.slice(0,elapsed),passedComplete=passedGoals.every(n=>n!==null);
         const leftMonths=year<cy?0:year>cy?12:13-currentMonth;
-        host.append(metricGrid([['План на год',fmt(annual),'Фиксированный ориентир'],['Факт за год',String(total),'Зачтённые договорные записи','positive'],['Выполнение плана',pct(total,annual),'Факт / годовой план'],['Осталось до плана',fmt(remaining),leftMonths&&remaining!==null?'Нужно в среднем '+Math.ceil(remaining/leftMonths)+' в месяц':''],['Сумма целей',String(goalSum),configured+' из 12 месяцев'],['Факт закрытых месяцев',String(passedFact),passedComplete&&elapsed?'Цели: '+passedGoals.reduce((s,n)=>s+n,0):'Не все цели заданы']]));
-        if(annual!==null&&annual>0){const bar=el('div',undefined,'sales-v4-annual-progress');bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuenow',String(Math.min(100,Math.round(total/annual*100))));bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-label','Выполнение годового плана');const fill=el('div');fill.style.width=Math.min(100,total/annual*100)+'%';bar.append(fill);host.append(bar)}
+        campHost.append(metricGrid([['План на год',fmt(annual),'Фиксированный ориентир'],['Факт за год',String(total),'Зачтённые договорные записи','positive'],['Выполнение плана',pct(total,annual),'Факт / годовой план'],['Осталось до плана',fmt(remaining),leftMonths&&remaining!==null?'Нужно в среднем '+Math.ceil(remaining/leftMonths)+' в месяц':''],['Сумма целей',String(goalSum),configured+' из 12 месяцев'],['Факт закрытых месяцев',String(passedFact),passedComplete&&elapsed?'Цели: '+passedGoals.reduce((s,n)=>s+n,0):'Не все цели заданы']]));
+        if(annual!==null&&annual>0){const bar=el('div',undefined,'sales-v4-annual-progress');bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuenow',String(Math.min(100,Math.round(total/annual*100))));bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-label','Выполнение годового плана');const fill=el('div');fill.style.width=Math.min(100,total/annual*100)+'%';bar.append(fill);campHost.append(bar)}
         const form=el('form',undefined,'sales-v4-actions');const plan=field(form,'Годовой план, лагерей',input('number',annual??''));plan.min='1';plan.max='100000';plan.step='1';plan.required=true;
-        const save=el('button',annual===null?'Зафиксировать план':'Сохранить годовой план','btn primary');save.type='submit';form.append(save);host.append(form);
+        const save=el('button',annual===null?'Зафиксировать план':'Сохранить годовой план','btn primary');save.type='submit';form.append(save);campHost.append(form);
         form.onsubmit=async e=>{e.preventDefault();const n=Number(plan.value),y=year;if(!Number.isInteger(n)||n<1||n>100000)return;if(annual!==null&&n!==annual&&!window.confirm('Изменить зафиксированный годовой план с '+annual+' на '+n+'?'))return;await persist(y,0,n,save)};
         const monthly=el('section',undefined,'sales-v5-month-plan');const monthHead=el('div',undefined,'sales-v4-dialog-head sales-v5-plan-heading');monthHead.append(el('h3','План-факт за месяц'));const monthPicker=select(months.map((m,i)=>[String(i+1),m]),String(monthNo));monthPicker.setAttribute('aria-label','Месяц план-факта');monthPicker.classList.add('sales-v5-period-picker');monthPicker.onchange=()=>{monthNo=Number(monthPicker.value);planningMonth=monthNo;draw()};monthHead.append(monthPicker);monthly.append(monthHead);
         const mg=stored(year,monthNo)?.value??null,mp=reference(year,monthNo)??null,mf=actual[monthNo-1];monthly.append(metricGrid([['Цель месяца',fmt(mg),'Управленческая цель'],['План месяца',fmt(mp),'Из раздела «Месяц»'],['Факт за месяц',String(mf),months[monthNo-1]+' '+year,'positive'],['Выполнение плана',pct(mf,mp),mp===null?'План не задан':'Осталось '+Math.max(0,mp-mf)],['Выполнение цели',pct(mf,mg),'Факт / цель'],['Осталось до цели',fmt(mg===null?null:Math.max(0,mg-mf)),mg!==null&&mf>=mg?'Цель достигнута':'Лагерей']]),progressMetric('Выполнение месячной цели',mf,mg));
-        const editMonth=button(mg===null?'Задать цель месяца':'Изменить цель месяца',()=>editGoal(year,monthNo,mg??mp));editMonth.classList.add('sales-v5-quiet-link');monthly.append(editMonth);host.append(monthly);
+        const editMonth=button(mg===null?'Задать цель месяца':'Изменить цель месяца',()=>editGoal(year,monthNo,mg??mp));editMonth.classList.add('sales-v5-quiet-link');monthly.append(editMonth);campHost.append(monthly);
         let cum=0;const rows=months.map((m,i)=>{const no=i+1,v=goals[i],f=actual[i];cum+=f;const edit=button(stored(year,no)?String(v):v===null?'Задать цель':String(v)+' · ориентир',()=>editGoal(year,no,v));edit.classList.add('sales-v4-card-link');edit.setAttribute('aria-label','Цель '+m);return [m,edit,String(f),pct(f,v),v===null?'—':String(f-v>0?'+'+(f-v):f-v),String(cum)]});
-        host.append(el('h3','Помесячный план-факт'),table(['Месяц','Цель','Факт','Выполнение','Отклонение от цели','Факт накопительно'],rows),el('p','План месяца в сводке — действующий показатель раздела «Месяц», цель — отдельное управленческое значение. Цели в этой таблице независимы от фиксированного годового плана и зарплатного расчёта. «Ориентир» — текущая цель из старого месячного плана; нажми, чтобы задать отдельную управленческую цель. Факт соответствует действующей доске: по дате зачёта, при её отсутствии — по дате подписания, без расторгнутых договоров. Исторический факт ограничен полнотой реестра.','sales-v4-fin-notice'));
-        const directionHost=el('section');host.append(directionHost);renderDirectionPlanning(directionHost,year,monthNo,months);
-      }
-      async function persist(y,m,n,btn,error){
-        if(!active()||loading)return;loading=true;btn.disabled=true;
-        try{const row={year:y,month_no:m,value:n,updated_by:currentUser.id,updated_at:new Date().toISOString()};await request(sb.from('sales_v4_management_plans').upsert(row,{onConflict:'year,month_no'}));if(!active()||!host.isConnected)return;plans=plans.filter(p=>p.year!==y||p.month_no!==m);plans.push(row);draw();status.textContent='План сохранён'}
+        campHost.append(el('h3','Помесячный план-факт'),table(['Месяц','Цель','Факт','Выполнение','Отклонение от цели','Факт накопительно'],rows),el('p','План месяца в сводке — действующий показатель раздела «Месяц», цель — отдельное управленческое значение. Цели в этой таблице независимы от фиксированного годового плана и зарплатного расчёта. «Ориентир» — текущая цель из старого месячного плана; нажми, чтобы задать отдельную управленческую цель. Факт соответствует действующей доске: по дате зачёта, при её отсутствии — по дате подписания, без расторгнутых договоров. Исторический факт ограничен полнотой реестра.','sales-v4-fin-notice'));
+        }
+      function draw(){drawCamp();const next=el('section');directionHost.replaceWith(next);directionHost=next;renderDirectionPlanning(directionHost,year,monthNo,months)}
+      managementViewUpdate=null;
+      const applyManagementRow=row=>{if(!active()||!host.isConnected)return;plans=mergePlanRows(plans,new Map([[managementKey(row),row]]),managementKey);if(row.year===year)keepPlanPosition(host,drawCamp)};
+      async function persist(y,m,n,btn,error,dialog){
+        if(!active()||managementSaving)return;managementSaving=true;btn.disabled=true;
+        try{const row={year:y,month_no:m,value:n,updated_by:currentUser.id,updated_at:new Date().toISOString()};await request(sb.from('sales_v4_management_plans').upsert(row,{onConflict:'year,month_no'}));if(dialog?.isConnected)dialog.close();if(authorized()&&currentUser.id===owner)document.getElementById('salesV4Panel')?.salesV4ManagementChanged?.(row)}
         catch(e){if(error?.isConnected)error.textContent='Ошибка сохранения: '+e.message;else showError(e)}
-        finally{loading=false;btn.disabled=false}
+        finally{managementSaving=false;btn.disabled=false}
       }
       function editGoal(y,m,v){
         if(host.querySelector('dialog'))return;const dialog=el('dialog',undefined,'sales-v4-product-dialog');dialog.setAttribute('aria-labelledby','salesV4GoalTitle');
         const title=el('h3',months[m-1]+' '+y);title.id='salesV4GoalTitle';
         const form=el('form');const fields=el('div',undefined,'sales-v4-dialog-fields');const val=field(fields,'Цель месяца, лагерей',input('number',v??''));val.min='0';val.max='100000';val.step='1';val.required=true;
-        const err=el('p',undefined,'sales-v4-dialog-error');err.setAttribute('role','alert');const footer=el('div',undefined,'sales-v4-dialog-footer');const cancel=button('Отмена',()=>{if(!loading)dialog.close()});const save=el('button','Сохранить цель','btn primary');save.type='submit';footer.append(cancel,save);form.append(fields,err,footer);dialog.append(title,form);host.append(dialog);dialog.addEventListener('close',()=>dialog.remove());dialog.addEventListener('cancel',e=>{if(loading)e.preventDefault()});form.onsubmit=e=>{e.preventDefault();const n=Number(val.value);if(val.value!==''&&Number.isInteger(n)&&n>=0&&n<=100000)persist(y,m,n,save,err)};dialog.showModal();val.focus();
+        const err=el('p',undefined,'sales-v4-dialog-error');err.setAttribute('role','alert');const footer=el('div',undefined,'sales-v4-dialog-footer');const cancel=button('Отмена',()=>{if(!managementSaving)dialog.close()});const save=el('button','Сохранить цель','btn primary');save.type='submit';footer.append(cancel,save);form.append(fields,err,footer);dialog.append(title,form);host.append(dialog);dialog.addEventListener('close',()=>dialog.remove());dialog.addEventListener('cancel',e=>{if(managementSaving)e.preventDefault()});form.onsubmit=e=>{e.preventDefault();const n=Number(val.value);if(val.value!==''&&Number.isInteger(n)&&n>=0&&n<=100000)persist(y,m,n,save,err,dialog)};dialog.showModal();val.focus();
       }
-      (async()=>{try{[plans,operational]=await Promise.all([all('sales_v4_management_plans','year,month_no,value,updated_at','year','month_no'),all('month_settings','month,target_plan','month')]);draw()}catch(e){if(host.isConnected)host.replaceChildren(el('h3','Годовой план и ежемесячные цели'),el('p','Не удалось загрузить план: '+e.message));}})();
+      (async()=>{try{[plans,operational]=await Promise.all([all('sales_v4_management_plans','year,month_no,value,updated_at','year','month_no'),all('month_settings','month,target_plan','month')]);plans=mergePlanRows(plans,managementPlanUpdates,managementKey);managementPlanUpdates.clear();managementViewUpdate=applyManagementRow;draw()}catch(e){if(host.isConnected)host.replaceChildren(el('h3','Годовой план и ежемесячные цели'),el('p','Не удалось загрузить план: '+e.message));}})();
     }
     function renderOverview(){
       const now=todayMsk(),year=Number(now.slice(0,4)),month=now.slice(0,7);
@@ -473,8 +493,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       const statuses=model.flatMap(c=>core.productCodes.filter(p=>p!=='acquiring').map(p=>c.products[p]));products.append(metricGrid([['Подключено',String(statuses.filter(s=>s==='connected').length),'Продуктовых позиций'],['В работе',String(statuses.filter(s=>['offered','connecting'].includes(s)).length),'Предложения и подключения'],['Не предложено',String(statuses.filter(s=>s==='not_offered').length),'Потенциал допродаж'],['Не проверено',String(statuses.filter(s=>s==='unknown').length),'Требуют проверки']]));
       annualData.append(metricGrid([['Факт за год',String(actual),'По реестру'],['Факт за месяц',String(monthActual),month]]));
       moneyData.append(el('p','Загрузка финансов…'));
-      (async()=>{try{const [plans,operational]=await Promise.all([all('sales_v4_management_plans','year,month_no,value','year','month_no'),all('month_settings','month,target_plan','month')]);if(!active()||!annualData.isConnected)return;const plan=plans.find(p=>p.year===year&&p.month_no===0)?.value,goal=plans.find(p=>p.year===year&&p.month_no===Number(month.slice(5)))?.value??operational.find(p=>p.month===month+'-01')?.target_plan;
-        annualData.replaceChildren(progressMetric('Выполнение годового плана',actual,plan),progressMetric('Цель месяца',monthActual,goal));
+      (async()=>{try{let [plans,operational]=await Promise.all([all('sales_v4_management_plans','year,month_no,value','year','month_no'),all('month_settings','month,target_plan','month')]);if(!active()||!annualData.isConnected)return;plans=mergePlanRows(plans,managementPlanUpdates,managementKey);managementPlanUpdates.clear();const draw=()=>{const plan=plans.find(p=>p.year===year&&p.month_no===0)?.value,goal=plans.find(p=>p.year===year&&p.month_no===Number(month.slice(5)))?.value??operational.find(p=>p.month===month+'-01')?.target_plan;annualData.replaceChildren(progressMetric('Выполнение годового плана',actual,plan),progressMetric('Цель месяца',monthActual,goal))};managementViewUpdate=row=>{plans=mergePlanRows(plans,new Map([[managementKey(row),row]]),managementKey);if(row.year===year)keepPlanPosition(annualData,draw)};draw();
       }catch(e){if(annualData.isConnected)annualData.append(el('p','Не удалось загрузить план: '+e.message))}})();
       (async()=>{try{await loadFinance();if(!active()||!moneyData.isConnected)return;const s=snapshot(month),t=s.total;moneyData.replaceChildren(metricGrid([['Получено за месяц',rub(t.periodReceived),'Все продукты','positive'],['Получено всего',rub(t.received),'Все продукты','positive'],['Расчётная дебиторка',rub(t.debt),s.clients.filter(r=>r.debt>0).length+' должников · открыть',undefined,()=>{financePeriod=month;go('debt')}],['Просрочка',rub(t.overdue),s.clients.filter(r=>r.overdue>0).length+' с просрочкой','danger',()=>{financePeriod=month;debtEntry='overdue';go('debt')}]]),receiptTrend(s),button('Все должники · '+s.clients.filter(r=>r.debt>0).length,()=>{financePeriod=month;go('debt')}),el('p','Расчётные остатки требуют бухгалтерской сверки.','sales-v4-muted'))}catch(e){if(moneyData.isConnected)moneyData.textContent='Не удалось загрузить финансы: '+e.message}})();
     }
@@ -883,7 +902,8 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       body.append(el('h3','Изменения данных и финансов · последние 200'),table(['Дата (МСК)','Автор','Раздел','Клиент / договор','Действие','Подробности'],events.map(e=>{const a=e.new_data||e.old_data||{},c=data.contracts.find(x=>x.id===a.contract_id);const details=el('details');details.append(el('summary','Смотреть'),el('pre',JSON.stringify({было:e.old_data,стало:e.new_data},null,2)));return [timestamp(e.created_at),actor(e.actor_id),entity[e.entity]||e.entity,e.entity==='sales_v4_direction_plans'?(directionSpecs[a.direction]?.title||a.direction)+' · '+String(a.year||'')+(a.month_no?' / '+String(a.month_no).padStart(2,'0'):' / год'):e.entity==='sales_v4_website_sales'?(a.client_name||name(a.client_id)):e.entity==='sales_v4_management_plans'?String(a.year||'')+(a.month_no?' / '+String(a.month_no).padStart(2,'0'):' / год'):name(a.client_id||c?.client_id),({INSERT:'Создание',UPDATE:'Изменение',DELETE:'Удаление'})[e.action]||e.action,details]})),el('h3','Версии реестров · последние 100'),table(['Период','Дата (МСК)','Автор','Версия'],revisions.map(r=>[r.month,timestamp(r.created_at),actor(r.created_by),r.version])),el('h3','Закрытые месяцы · последние 100'),table(['Период','Дата (МСК)','Автор','Начисления','Сумма с НДС'],closedMonths.map(r=>[r.month,timestamp(r.closed_at),actor(r.closed_by),String(r.row_count),rub(r.total_cents)])));
       }catch(e){if(body.isConnected)body.textContent='Не удалось загрузить журнал: '+e.message;}})();
     }
-    section.salesV4DirectionsChanged=message=>{if(!active())return;invalidateDirectionData();status.textContent=message;if(route==='v4-overview'&&['annual','overview'].includes(view))render()};
+    section.salesV4DirectionsChanged=(message,row)=>{if(!active())return;status.textContent=message;if(row){if(directionData){directionData.plans=mergePlanRows(directionData.plans,new Map([[directionKey(row),row]]),directionKey)}else directionPlanUpdates.set(directionKey(row),row)}else invalidateDirectionData();directionViewUpdate?.(row)};
+    section.salesV4ManagementChanged=row=>{if(!active())return;status.textContent='План сохранён';if(managementViewUpdate)managementViewUpdate(row);else if(view==='annual'||view==='overview')managementPlanUpdates.set(managementKey(row),row)};
     section.salesV4SelectView=next=>{if(route==='finance'&&['register','minimum','terms','debt','receipts','ledger','receiptstats'].includes(next)){view=next;render()}};
     tabs();render();run(refresh)();
   }
