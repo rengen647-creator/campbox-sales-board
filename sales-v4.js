@@ -83,7 +83,26 @@ function salesV4Core(){
     }
     return {period,cutoff,total,products,clients:[...rows.values()],issues};
   }
-  return {monthBounds,rateAmount,planMonth,previewCorrections,productMatrix,productCodes,productStates,financeSnapshot};
+  // Separate sales indicators. These counts never enter CampBox contracting or payroll.
+  function directionFacts(direction,year,asOf,websiteSales=[],standaloneSales=[]){
+    const out=Array(12).fill(0),seen=new Set();
+    if(!['site','comfort_booking'].includes(direction)||!Number.isInteger(year)||!isoDay(asOf))return out;
+    const source=direction==='site'?websiteSales:standaloneSales;
+    for(const row of source){
+      if(!row?.id||seen.has(row.id))continue;
+      const date=direction==='site'?row.signed_on:row.connected_on;
+      const count=direction==='site'?row.site_count:1;
+      if(direction==='site'&&row.status!=='signed'||direction==='comfort_booking'&&row.product_type!=='comfort_booking'||!Number.isInteger(count)||count<1||count>100000||!isoDay(date)||date>asOf||date.slice(0,4)!==String(year))continue;
+      seen.add(row.id);out[Number(date.slice(5,7))-1]+=count;
+    }
+    return out;
+  }
+  function directionPlanModel(direction,year,asOf,plans=[],websiteSales=[],standaloneSales=[]){
+    const goal=m=>plans.find(p=>p.direction===direction&&p.year===year&&p.month_no===m)?.value??null;
+    const facts=directionFacts(direction,year,asOf,websiteSales,standaloneSales);
+    return {annual:goal(0),goals:facts.map((_,i)=>goal(i+1)),facts,total:facts.reduce((sum,n)=>sum+n,0)};
+  }
+  return {monthBounds,rateAmount,planMonth,previewCorrections,productMatrix,productCodes,productStates,financeSnapshot,directionFacts,directionPlanModel};
 }
 const api=salesV4Core();
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
@@ -146,7 +165,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     const rows=[];for(let i=0;i<100000;i+=500){let q=sb.from(table).select(columns).order(order);if(secondOrder)q=q.order(secondOrder);const {data,error}=await q.range(i,i+499);if(error)throw error;rows.push(...data);if(data.length<500)return rows}throw Error('Лимит выборки превышен');
   }
   async function request(q){const {data,error}=await q;if(error)throw error;return data}
-  let epoch=0;
+  let epoch=0,directionSaving=false;
   function authorized(){return typeof isManager==='function'&&isManager()&&currentProfile?.active===true&&!!currentUser?.id;}
   const routes={'v4-overview':'overview','v4-clients':'clients','v4-products':'products','v4-audit':'audit',finance:'register'};
   function mount(route){
@@ -165,7 +184,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     const showError=e=>{if(active())status.textContent='Ошибка: '+(e?.message||String(e))};
     const run=fn=>async()=>{if(!active())return;try{status.textContent='Загрузка…';await fn();if(active())status.textContent='Готово'}catch(e){showError(e)}};
     async function refresh(){
-      financeData=null;
+      financeData=null;invalidateDirectionData();
       const [clients,contracts,products,terms,crm,overrides]=await Promise.all([
         all('salary_clients','id,client_name,active,contract_number'),all('salary_contracts','id,client_id,contract_number,status,signed_date,credited_date'),
         all('salary_client_products','id,contract_id,client_id,product_type,active'),
@@ -237,6 +256,153 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
         period.onchange=draw;search.oninput=mode.onchange=sort.onchange=()=>{if(s&&display!=='summary')drawRows(s)};draw();
       }catch(e){if(host.isConnected)host.replaceChildren(el('p','Не удалось загрузить финансовую картину: '+e.message),button('Повторить',()=>{financeData=null;host.remove();renderFinanceDashboard(summaryOnly,display,initialMode)}))}})();
     }
+    let directionData=null,directionPending=null,directionGen=0,planningDirection='site';
+    const directionSpecs={site:{title:'Продажа сайтов',unit:'сайтов',fact:'Подписанный договор на сайт · количество сайтов'},comfort_booking:{title:'Comfort Booking',unit:'подключений',fact:'Фактические самостоятельные подключения по дате подключения'}};
+    async function readDirectionPlans(){
+      const rows=[];for(let i=0;i<100000;i+=500){const part=await request(sb.from('sales_v4_direction_plans').select('direction,year,month_no,value,updated_at').order('direction').order('year').order('month_no').range(i,i+499));rows.push(...part);if(part.length<500)return rows}throw Error('Лимит выборки планов превышен');
+    }
+    // A slow request from a previous refresh may not replace newer data.
+    function invalidateDirectionData(){directionGen++;directionData=null;directionPending=null}
+    function announceDirectionChange(message){
+      invalidateDirectionData();
+      if(!authorized()||currentUser.id!==owner)return;
+      document.getElementById('salesV4Panel')?.salesV4DirectionsChanged?.(message);
+    }
+    function loadDirectionData(){
+      if(directionData)return Promise.resolve(directionData);
+      if(directionPending)return directionPending;
+      const gen=directionGen;
+      const pending=Promise.all([
+        readDirectionPlans(),
+        all('sales_v4_website_sales','id,client_id,client_name,seller_id,contract_number,signed_on,site_count,status,change_reason,revision'),
+        all('salary_product_sales','id,product_type,connected_on'),
+        all('profiles','id,full_name,role,active')
+      ]).then(([plans,sites,standalone,members])=>{if(!active()||gen!==directionGen)throw Error('Данные обновлены, повторите действие');return directionData={plans,sites,standalone,members}})
+      .finally(()=>{if(directionPending===pending)directionPending=null});
+      directionPending=pending;return pending;
+    }
+    const directionFmt=n=>n==null?'Не задан':String(n);
+    const directionPct=(fact,goal)=>goal>0?Math.round(fact/goal*100)+'%':'—';
+    function directionProgress(title,actual,target){
+      return target===0?metricGrid([[title,'0 · факт '+actual,'План задан: 0']]):progressMetric(title,actual,target)
+    }
+    function renderDirectionOverview(host,year,monthNo){
+      host.append(el('p','Загрузка отдельных планов…','sales-v4-muted'));
+      (async()=>{try{const d=await loadDirectionData();if(!active()||!host.isConnected)return;
+        host.replaceChildren(el('h3','Новые направления'));
+        for(const [code,spec] of Object.entries(directionSpecs)){
+          const m=core.directionPlanModel(code,year,todayMsk(),d.plans,d.sites,d.standalone);
+          host.append(directionProgress(spec.title+' · год',m.total,m.annual),directionProgress(spec.title+' · месяц',m.facts[monthNo-1],m.goals[monthNo-1]));
+        }
+      }catch(e){if(host.isConnected)host.replaceChildren(el('p','Не удалось загрузить отдельные планы: '+e.message,'sales-v4-muted'))}})();
+    }
+    function renderDirectionPlanning(host,year,monthNo,months){
+      host.className='sales-v4-direction-plan';
+      host.append(el('h3','Отдельные планы продаж'),el('p','Загрузка…'));
+      (async()=>{try{
+        const d=await loadDirectionData();if(!active()||!host.isConnected)return;draw(d);
+      }catch(e){if(host.isConnected)host.replaceChildren(el('h3','Отдельные планы продаж'),el('p','Не удалось загрузить: '+e.message),button('Повторить',()=>{host.replaceChildren();invalidateDirectionData();renderDirectionPlanning(host,year,monthNo,months)}))}})();
+      function draw(d){
+        if(!active()||!host.isConnected)return;host.replaceChildren();
+        const code=planningDirection,spec=directionSpecs[code];
+        const m=core.directionPlanModel(code,year,todayMsk(),d.plans,d.sites,d.standalone);
+        const title=el('h3','Отдельные планы продаж');const nav=el('div',undefined,'sales-v5-tabs');
+        nav.setAttribute('role','group');nav.setAttribute('aria-label','Направления продаж');
+        for(const [id,conf] of Object.entries(directionSpecs)){
+          const tab=button(conf.title,()=>{if(directionSaving)return;planningDirection=id;draw(d);host.querySelector('[aria-pressed=true]')?.focus({preventScroll:true})});tab.setAttribute('aria-pressed',String(id===code));nav.append(tab)
+        }
+        host.append(title,el('p','Планы независимы от лагерей, месячной зарплаты и контракторства.','sales-v4-muted'),nav,el('h3',spec.title+' · '+year));
+        const countLabel=spec.unit;
+        const annual=m.annual,monthly=m.goals[monthNo-1],fact=m.facts[monthNo-1];
+        host.append(metricGrid([['Годовой план · '+spec.title,directionFmt(annual),countLabel],['Факт за год · '+spec.title,String(m.total),spec.fact,'positive'],['План месяца · '+spec.title,directionFmt(monthly),months[monthNo-1]],['Факт за месяц · '+spec.title,String(fact),months[monthNo-1],'positive']]),directionProgress('Год · '+spec.title,m.total,annual),directionProgress(months[monthNo-1]+' · '+spec.title,fact,monthly));
+        const form=el('form',undefined,'sales-v4-actions'),annualInput=field(form,'Годовой план · '+spec.title,input('number',annual??''));annualInput.min='0';annualInput.max='100000';annualInput.step='1';annualInput.required=true;
+        const annualSave=el('button','Сохранить годовой план · '+spec.title,'btn primary');annualSave.type='submit';const annualError=el('p',undefined,'sales-v4-dialog-error');annualError.setAttribute('role','alert');form.append(annualSave);host.append(form,annualError);
+        form.onsubmit=async e=>{e.preventDefault();const n=Number(annualInput.value);if(annualInput.value===''||!Number.isInteger(n)||n<0||n>100000)return;if(annual!==null&&annual!==n&&!window.confirm('Изменить годовой план '+spec.title+' с '+annual+' на '+n+'?'))return;await savePlan(code,year,0,n,annualSave,annualError,null)};
+        let cum=0;
+        host.append(el('h3','Помесячный план-факт · '+spec.title),table(['Месяц','План','Факт','Выполнение','Осталось','Факт накопительно'],months.map((name,i)=>{
+          const goal=m.goals[i],f=m.facts[i];cum+=f;
+          const edit=button(goal==null?'Задать план':String(goal),()=>editPlan(code,i+1,goal));edit.classList.add('sales-v4-card-link');edit.setAttribute('aria-label','План '+spec.title+' · '+name);
+          return [name,edit,String(f),directionPct(f,goal),goal==null?'—':String(Math.max(0,goal-f)),String(cum)]
+        })),el('p',spec.fact+'. Ноль — заданный план; «Не задан» — отсутствующая цель. Платежи, выручка и запуск сайта не меняют счётчик подписанных продаж.','sales-v4-fin-notice'));
+        if(code==='site')renderWebsiteRegistry(d);
+      }
+      function buildDialog(titleText){
+        if(host.querySelector('dialog'))return null;
+        const dialog=el('dialog',undefined,'sales-v4-product-dialog');dialog.setAttribute('aria-label',titleText);
+        const form=el('form'),fields=el('div',undefined,'sales-v4-dialog-fields'),error=el('p',undefined,'sales-v4-dialog-error');error.setAttribute('role','alert');
+        const controls=el('div',undefined,'sales-v4-dialog-footer');
+        const cancel=button('Отмена',()=>{if(!directionSaving)dialog.close()}),save=el('button','Сохранить','btn primary');save.type='submit';
+        controls.append(cancel,save);form.append(fields,error,controls);dialog.append(el('h3',titleText),form);host.append(dialog);dialog.addEventListener('close',()=>dialog.remove());dialog.addEventListener('cancel',e=>{if(directionSaving)e.preventDefault()});
+        return {dialog,form,fields,error,cancel,save};
+      }
+      function editPlan(code,m,v){
+        const spec=directionSpecs[code],w=buildDialog('План '+spec.title+' · '+months[m-1]+' '+year);if(!w)return;
+        const val=field(w.fields,'План месяца · '+spec.title,input('number',v??''));val.min='0';val.max='100000';val.step='1';val.required=true;
+        w.save.textContent='Сохранить план месяца';w.form.onsubmit=e=>{e.preventDefault();const n=Number(val.value);if(val.value!==''&&Number.isInteger(n)&&n>=0&&n<=100000)savePlan(code,year,m,n,w.save,w.error,w)};
+        w.dialog.showModal();val.focus();
+      }
+      async function savePlan(code,y,m,n,btn,error,w){
+        if(!active()||!host.isConnected)return;if(directionSaving){status.textContent='Дождись завершения сохранения';return}directionSaving=true;btn.disabled=true;if(w)w.cancel.disabled=true;error.textContent='';
+        try{
+          const row={direction:code,year:y,month_no:m,value:n,updated_by:currentUser.id,updated_at:new Date().toISOString()};
+          await request(sb.from('sales_v4_direction_plans').upsert(row,{onConflict:'direction,year,month_no'}));
+          if(w?.dialog.isConnected)w.dialog.close();announceDirectionChange('Отдельный план сохранён');
+        }catch(e){if(error.isConnected)error.textContent='Не удалось сохранить план: '+e.message}
+        finally{directionSaving=false;btn.disabled=false;if(w)w.cancel.disabled=false}
+      }
+      function renderWebsiteRegistry(d){
+        const wrap=el('section');wrap.append(el('h3','Реестр подписанных договоров на сайты'),el('p','Факт = количество сайтов по подписанным договорам. Реестр самостоятельный: не создаёт лагерь, начисление или оплату.','sales-v4-muted'));
+        wrap.append(button('Зафиксировать продажу сайта',()=>editWebsite(d,null)));
+        const ym=year+'-'+String(monthNo).padStart(2,'0');
+        const rows=d.sites.filter(r=>r.signed_on?.slice(0,7)===ym).sort((a,b)=>b.signed_on.localeCompare(a.signed_on)||String(a.contract_number).localeCompare(String(b.contract_number)));
+        wrap.append(el('h3','Договоры · '+months[monthNo-1]+' '+year),table(['Заказчик','Менеджер','№ договора','Дата подписания','Сайтов','Статус','Действия'],rows.map(r=>{
+          const actions=el('div',undefined,'sales-v4-actions');
+          const correct=button('Исправить',()=>editWebsite(d,r));correct.setAttribute('aria-label','Исправить договор '+r.contract_number);
+          const toggle=button(r.status==='signed'?'Отменить продажу':'Восстановить продажу',()=>toggleWebsite(r));toggle.setAttribute('aria-label',(r.status==='signed'?'Отменить':'Восстановить')+' договор '+r.contract_number);
+          actions.append(correct,toggle);
+          return [r.client_name,d.members.find(p=>p.id===r.seller_id)?.full_name||'Сотрудник недоступен',r.contract_number,r.signed_on,String(r.site_count),r.status==='signed'?'Подписан':'Отменён',actions]
+        })));host.append(wrap)
+      }
+      function editWebsite(d,old){
+        if(directionSaving)return;const w=buildDialog(old?'Исправить продажу сайта':'Зафиксировать продажу сайта');if(!w)return;
+        const clients=[...data.clients].sort((a,b)=>String(a.client_name).localeCompare(String(b.client_name),'ru'));
+        const client=field(w.fields,'Клиент из базы (необязательно)',select([['','Новый / вне реестра'],...clients.map(c=>[c.id,c.client_name])],old?.client_id||''));
+        const cname=field(w.fields,'Заказчик',input('text',old?.client_name||''));cname.required=true;cname.maxLength=250;
+        const syncClient=()=>{const linked=clients.find(c=>c.id===client.value);if(linked)cname.value=linked.client_name;cname.readOnly=!!linked};client.onchange=syncClient;if(client.value)syncClient();
+        const roster=d.members.filter(p=>p.active===true&&['manager','employee'].includes(p.role));
+        if(old?.seller_id&&!roster.some(p=>p.id===old.seller_id)){const former=d.members.find(p=>p.id===old.seller_id);roster.push({id:old.seller_id,full_name:(former?.full_name||'Недоступный сотрудник')+' (неактивен)'})}
+        roster.sort((a,b)=>String(a.full_name||'').localeCompare(String(b.full_name||''),'ru'));
+        const seller=field(w.fields,'Менеджер',select([['','Выберите менеджера'],...roster.map(p=>[p.id,p.full_name||'Сотрудник'])],old?.seller_id||''));seller.required=true;
+        const contract=field(w.fields,'Номер договора на сайт',input('text',old?.contract_number||''));contract.required=true;contract.maxLength=150;
+        const signed=field(w.fields,'Дата подписания договора',input('date',old?.signed_on||todayMsk()));signed.required=true;signed.max=todayMsk();
+        const count=field(w.fields,'Количество сайтов по договору',input('number',old?.site_count??1));count.min='1';count.max='100000';count.step='1';count.required=true;
+        const reason=old?field(w.fields,'Причина исправления',input('text','')):null;if(reason){reason.required=true;reason.maxLength=500}
+        w.save.textContent=old?'Сохранить исправление':'Зафиксировать подписание';
+        w.form.onsubmit=e=>{e.preventDefault();const n=Number(count.value);if(!cname.value.trim()||!contract.value.trim()||!seller.value||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(signed.value)||signed.value>todayMsk()||!Number.isInteger(n)||n<1||n>100000||(old&&!reason.value.trim())){w.error.textContent='Заполни корректно обязательные поля.';return}
+          const row={client_id:client.value||null,client_name:cname.value.trim(),seller_id:seller.value,contract_number:contract.value.trim(),signed_on:signed.value,site_count:n};
+          if(old)row.change_reason=reason.value.trim();
+          saveWebsite(old,row,w)
+        };
+        w.dialog.showModal();(client.value?contract:cname).focus()
+      }
+      function toggleWebsite(row){
+        if(directionSaving)return;const cancel=row.status==='signed',w=buildDialog(cancel?'Отменить подписанную продажу':'Восстановить подписанную продажу');if(!w)return;
+        w.fields.append(el('p',(cancel?'Отмена исключит':'Восстановление вернёт')+' '+row.site_count+' сайтов в факт месяца по дате '+row.signed_on+'. Запись в истории сохранится.'));
+        const reason=field(w.fields,'Причина изменения',input('text',''));reason.required=true;reason.maxLength=500;
+        w.save.textContent=cancel?'Подтвердить отмену':'Подтвердить восстановление';
+        w.form.onsubmit=e=>{e.preventDefault();if(!reason.value.trim())return;saveWebsite(row,{status:cancel?'cancelled':'signed',change_reason:reason.value.trim()},w)};
+        w.dialog.showModal();reason.focus()
+      }
+      async function saveWebsite(old,row,w){
+        if(!active()||!host.isConnected)return;if(directionSaving){status.textContent='Дождись завершения сохранения';return}directionSaving=true;w.save.disabled=w.cancel.disabled=true;w.error.textContent='';let stale=false;
+        try{
+          const result=old?await request(sb.from('sales_v4_website_sales').update(row).eq('id',old.id).eq('revision',old.revision).select('id,revision')):await request(sb.from('sales_v4_website_sales').insert(row).select('id,revision'));
+          if(!Array.isArray(result)||result.length!==1){w.error.textContent='Запись не сохранена: версия изменилась или результат неизвестен. Закрой форму и обнови данные перед повтором.';invalidateDirectionData();stale=true;return}
+          if(w.dialog.isConnected)w.dialog.close();announceDirectionChange('Данные продажи сохранены');
+        }catch(e){if(w.error.isConnected){stale=!/^23[0-9]{3}$|^22[0-9]{3}$|^P0001$/.test(String(e?.code||''));if(stale)invalidateDirectionData();w.error.textContent=stale?'Результат сохранения не подтверждён: '+e.message+'. Закрой форму и обнови данные перед повтором.':'Не удалось сохранить: '+e.message}}
+        finally{directionSaving=false;w.save.disabled=stale;w.cancel.disabled=false}
+      }
+    }
     function renderAnnualPlan(){
       const host=el('section',undefined,'sales-v4-annual');content.append(host);
       host.append(el('h3','Годовой план и ежемесячные цели'),el('p','Загрузка плана…'));
@@ -252,7 +418,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
         if(!active()||!host.isConnected)return;
         host.replaceChildren();
         const head=el('div',undefined,'sales-v4-dialog-head sales-v5-plan-heading');head.append(el('h3','Годовой план и ежемесячные цели'));
-        const picker=select(Array.from({length:6},(_,i)=>[String(cy+2-i),String(cy+2-i)]),String(year));picker.setAttribute('aria-label','Год плана');picker.onchange=()=>{year=Number(picker.value);planningYear=year;draw()};picker.classList.add('sales-v5-period-picker');head.append(picker);host.append(head);
+        const picker=select(Array.from({length:6},(_,i)=>[String(cy+2-i),String(cy+2-i)]),String(year));picker.setAttribute('aria-label','Год плана');picker.onchange=()=>{year=Number(picker.value);planningYear=year;draw()};picker.classList.add('sales-v5-period-picker');const jump=button('Планы сайтов и Comfort Booking',()=>host.querySelector('.sales-v4-direction-plan')?.scrollIntoView({block:'start'}));jump.classList.add('sales-v5-quiet-link');head.append(picker,jump);host.append(head);
         const actual=facts(year),total=actual.reduce((s,n)=>s+n,0),annual=stored(year,0)?.value??null,goals=months.map((_,i)=>goal(year,i+1)),goalSum=goals.reduce((s,n)=>s+(n??0),0);
         const configured=goals.filter(n=>n!==null).length,remaining=annual===null?null:Math.max(0,annual-total);
         const currentMonth=Number(current.slice(5,7));const elapsed=year<cy?12:year>cy?0:currentMonth-1;
@@ -268,6 +434,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
         const editMonth=button(mg===null?'Задать цель месяца':'Изменить цель месяца',()=>editGoal(year,monthNo,mg??mp));editMonth.classList.add('sales-v5-quiet-link');monthly.append(editMonth);host.append(monthly);
         let cum=0;const rows=months.map((m,i)=>{const no=i+1,v=goals[i],f=actual[i];cum+=f;const edit=button(stored(year,no)?String(v):v===null?'Задать цель':String(v)+' · ориентир',()=>editGoal(year,no,v));edit.classList.add('sales-v4-card-link');edit.setAttribute('aria-label','Цель '+m);return [m,edit,String(f),pct(f,v),v===null?'—':String(f-v>0?'+'+(f-v):f-v),String(cum)]});
         host.append(el('h3','Помесячный план-факт'),table(['Месяц','Цель','Факт','Выполнение','Отклонение от цели','Факт накопительно'],rows),el('p','План месяца в сводке — действующий показатель раздела «Месяц», цель — отдельное управленческое значение. Цели в этой таблице независимы от фиксированного годового плана и зарплатного расчёта. «Ориентир» — текущая цель из старого месячного плана; нажми, чтобы задать отдельную управленческую цель. Факт соответствует действующей доске: по дате зачёта, при её отсутствии — по дате подписания, без расторгнутых договоров. Исторический факт ограничен полнотой реестра.','sales-v4-fin-notice'));
+        const directionHost=el('section');host.append(directionHost);renderDirectionPlanning(directionHost,year,monthNo,months);
       }
       async function persist(y,m,n,btn,error){
         if(!active()||loading)return;loading=true;btn.disabled=true;
@@ -295,6 +462,7 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       function block(title,desc,action,label){const b=el('section',undefined,'sales-v4-cockpit-block');const h=el('div',undefined,'sales-v4-cockpit-head');const link=button(label||'Подробнее',action);link.classList.add('sales-v5-quiet-link');h.append(el('h3',title),link);b.append(h,el('p',desc,'sales-v4-muted'));blocks.append(b);return b}
       const annual=block('План-факт '+year,'Годовой ориентир и текущий месяц',()=>go('annual'),'Открыть план');
       const annualData=el('div');annual.append(annualData);
+      const directionOverviewData=el('div');annual.append(directionOverviewData);renderDirectionOverview(directionOverviewData,year,Number(month.slice(5)));
       const money=block('Финансы','Поступления и расчётная задолженность',()=>go('money'),'Открыть финансы');
       const moneyData=el('div');money.append(moneyData);
       const clients=block('Клиентский контроль','Договоры, тарифы и CRM',()=>window.v13Go('v4-clients'),'Клиентская база');
@@ -705,16 +873,17 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     function renderAudit(){
       const body=el('div');content.append(body);
       const actor=id=>!id?'Система':(typeof profiles!=='undefined'&&Array.isArray(profiles)?profiles.find(p=>p.id===id)?.full_name:null)||id;
-      const entity={sales_v4_billing_terms:'Тариф',sales_v4_client_crm:'CRM-ссылки',sales_v4_product_status:'Продукт',sales_finance_charges:'Начисление',sales_v4_management_plans:'План / цель',product_report:'Импорт Excel',contract_number_excel:'Номер договора (Excel)',bulk_receipts:'Массовый учёт оплат',opening_balances:'Начальные остатки'};
+      const entity={sales_v4_billing_terms:'Тариф',sales_v4_client_crm:'CRM-ссылки',sales_v4_product_status:'Продукт',sales_finance_charges:'Начисление',sales_v4_management_plans:'План / цель',sales_v4_direction_plans:'Отдельный план продаж',sales_v4_website_sales:'Подписание / исправление продажи сайта',product_report:'Импорт Excel',contract_number_excel:'Номер договора (Excel)',bulk_receipts:'Массовый учёт оплат',opening_balances:'Начальные остатки'};
       const timestamp=v=>v?new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}):'—';
       (async()=>{try{const [events,revisions,closedMonths]=await Promise.all([
         request(sb.from('sales_v4_audit').select('id,entity,action,old_data,new_data,actor_id,created_at').order('id',{ascending:false}).range(0,199)),
         request(sb.from('sales_v4_register_revisions').select('revision,month,version,parent_version,created_at,created_by').order('revision',{ascending:false}).range(0,99)),
         request(sb.from('sales_v4_closed_months').select('month,version,row_count,total_cents,closed_at,closed_by').order('month',{ascending:false}).range(0,99))
       ]);if(!active()||!body.isConnected)return;
-      body.append(el('h3','Изменения данных и финансов · последние 200'),table(['Дата (МСК)','Автор','Раздел','Клиент / договор','Действие','Подробности'],events.map(e=>{const a=e.new_data||e.old_data||{},c=data.contracts.find(x=>x.id===a.contract_id);const details=el('details');details.append(el('summary','Смотреть'),el('pre',JSON.stringify({было:e.old_data,стало:e.new_data},null,2)));return [timestamp(e.created_at),actor(e.actor_id),entity[e.entity]||e.entity,e.entity==='sales_v4_management_plans'?String(a.year||'')+(a.month_no?' / '+String(a.month_no).padStart(2,'0'):' / год'):name(a.client_id||c?.client_id),({INSERT:'Создание',UPDATE:'Изменение',DELETE:'Удаление'})[e.action]||e.action,details]})),el('h3','Версии реестров · последние 100'),table(['Период','Дата (МСК)','Автор','Версия'],revisions.map(r=>[r.month,timestamp(r.created_at),actor(r.created_by),r.version])),el('h3','Закрытые месяцы · последние 100'),table(['Период','Дата (МСК)','Автор','Начисления','Сумма с НДС'],closedMonths.map(r=>[r.month,timestamp(r.closed_at),actor(r.closed_by),String(r.row_count),rub(r.total_cents)])));
+      body.append(el('h3','Изменения данных и финансов · последние 200'),table(['Дата (МСК)','Автор','Раздел','Клиент / договор','Действие','Подробности'],events.map(e=>{const a=e.new_data||e.old_data||{},c=data.contracts.find(x=>x.id===a.contract_id);const details=el('details');details.append(el('summary','Смотреть'),el('pre',JSON.stringify({было:e.old_data,стало:e.new_data},null,2)));return [timestamp(e.created_at),actor(e.actor_id),entity[e.entity]||e.entity,e.entity==='sales_v4_direction_plans'?(directionSpecs[a.direction]?.title||a.direction)+' · '+String(a.year||'')+(a.month_no?' / '+String(a.month_no).padStart(2,'0'):' / год'):e.entity==='sales_v4_website_sales'?(a.client_name||name(a.client_id)):e.entity==='sales_v4_management_plans'?String(a.year||'')+(a.month_no?' / '+String(a.month_no).padStart(2,'0'):' / год'):name(a.client_id||c?.client_id),({INSERT:'Создание',UPDATE:'Изменение',DELETE:'Удаление'})[e.action]||e.action,details]})),el('h3','Версии реестров · последние 100'),table(['Период','Дата (МСК)','Автор','Версия'],revisions.map(r=>[r.month,timestamp(r.created_at),actor(r.created_by),r.version])),el('h3','Закрытые месяцы · последние 100'),table(['Период','Дата (МСК)','Автор','Начисления','Сумма с НДС'],closedMonths.map(r=>[r.month,timestamp(r.closed_at),actor(r.closed_by),String(r.row_count),rub(r.total_cents)])));
       }catch(e){if(body.isConnected)body.textContent='Не удалось загрузить журнал: '+e.message;}})();
     }
+    section.salesV4DirectionsChanged=message=>{if(!active())return;invalidateDirectionData();status.textContent=message;if(route==='v4-overview'&&['annual','overview'].includes(view))render()};
     section.salesV4SelectView=next=>{if(route==='finance'&&['register','minimum','terms','debt','receipts','ledger','receiptstats'].includes(next)){view=next;render()}};
     tabs();render();run(refresh)();
   }
