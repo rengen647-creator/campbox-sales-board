@@ -34,7 +34,6 @@ window.campboxMarketingOpen=async function(){
  if(!active()||!window.SalesV4Core)return;
  const root=$('marketingApp'),owner=currentUser.id,token=++generation;
  let month=today().slice(0,7),tab='overview',data=null,m=null,requestNo=0;
- let directionYear=Number(today().slice(0,4)),directionAggregate=null,directionRequest=0;
  const valid=()=>active()&&currentUser.id===owner&&token===generation;
  root.replaceChildren();
  const header=e('div',undefined,'market-top');const title=e('div');title.append(e('h1','CampBox Sales'),e('p',(currentProfile.full_name||'Маркетолог')+' · Маркетолог · только просмотр'));header.append(title,b('Выйти',()=>logout()));
@@ -46,34 +45,6 @@ window.campboxMarketingOpen=async function(){
  const percent=(fact,plan)=>plan>0?Math.round(fact/plan*100)+'%':'—';
  function heading(t){body.append(e('h2',t))}
  function filters(draw,opts){const wrap=e('div',undefined,'market-controls'),search=e('input');search.type='search';search.placeholder='Поиск по лагерю';wrap.append(search);let select=e('select');for(const [v,t] of opts){const o=e('option',t);o.value=v;select.append(o)}wrap.append(select);const list=e('div');body.append(wrap,list);const go=()=>{list.replaceChildren();draw(list,search.value.trim().toLocaleLowerCase('ru'),select.value)};search.oninput=select.onchange=go;go()}
- function renderDirectionMarketing(){
-    const slot=e('section',undefined,'market-direction-plans');
-    slot.append(e('h3','Отдельные планы продаж · только просмотр'));
-    const control=e('div',undefined,'market-controls'),picker=e('select');picker.setAttribute('aria-label','Год отдельных планов');
-    const cy=Number(today().slice(0,4));for(let y=cy+2;y>=cy-3;y--){const o=e('option',String(y));o.value=String(y);picker.append(o)}picker.value=String(directionYear);
-    const result=e('div');control.append(e('label','Год отдельных планов'),picker);slot.append(control,result);body.append(slot);
-    picker.onchange=()=>{directionYear=Number(picker.value);drawDirectionMarketing(result)};
-    drawDirectionMarketing(result);
- }
- async function drawDirectionMarketing(result){
-   const year=directionYear,req=++directionRequest;
-   result.replaceChildren(e('p','Загрузка планов…'));
-   try{
-     if(!directionAggregate||directionAggregate.year!==year){
-       const res=await sb.rpc('sales_v4_direction_marketing_snapshot',{p_year:year});
-       if(!valid()||req!==directionRequest||!result.isConnected)return;if(res.error)throw res.error;
-       if(res.data?.year!==year||!Array.isArray(res.data.plans)||!Array.isArray(res.data.facts))throw Error('Неожиданный формат отчёта');
-       directionAggregate=res.data;
-     }
-     if(!valid()||req!==directionRequest||!result.isConnected)return;
-     const val=(rows,direction,m)=>{const v=rows.find(x=>x.direction===direction&&x.year===year&&x.month_no===m)?.value;return Number.isSafeInteger(v)&&v>=0?v:null};
-     const months=['Год','Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
-     result.replaceChildren(table(['Период','Сайты · план','Сайты · факт','Выполнено','Comfort Booking · план','Comfort Booking · факт','Выполнено'],months.map((label,m)=>{
-       const sp=val(directionAggregate.plans,'site',m),sf=val(directionAggregate.facts,'site',m),cp=val(directionAggregate.plans,'comfort_booking',m),cf=val(directionAggregate.facts,'comfort_booking',m);
-       return [label,sp??'Не задан',sf??'—',sf===null?'—':percent(sf,sp),cp??'Не задан',cf??'—',cf===null?'—':percent(cf,cp)];
-     })),e('p','Сайты: количество по подписанным договорам. Comfort Booking: самостоятельные подключения. Отдельно от лагерей.'));
-   }catch(error){if(valid()&&req===directionRequest&&result.isConnected)result.replaceChildren(e('p','Не удалось получить отдельные планы: '+(error.message||String(error))),b('Повторить',()=>drawDirectionMarketing(result)))}
- }
  function render(){
   if(!valid())return;btns.forEach((v,k)=>v.setAttribute('aria-pressed',String(k===tab)));body.replaceChildren();
   if(!data||!m){body.append(e('p','Загрузка данных…'));return}
@@ -81,8 +52,7 @@ window.campboxMarketingOpen=async function(){
   if(tab==='overview'){
    heading('Пульт руководителя');
    body.append(cards([['План года',m.annual??'Не задан'],['Факт года',m.yearActual],['Цель месяца',m.goal??'Не задана'],['Факт месяца',m.actual],['Выполнение цели',percent(m.actual,m.goal)],['Активные лагеря',m.matrix.filter(c=>c.active).length],['Выручка за месяц',rub(t.periodReceived)],['Получено всего',rub(t.received)],['Расчётная дебиторка',rub(t.debt)],['Просрочка',rub(t.overdue)]]));
-   renderDirectionMarketing();
-    body.append(e('p','Финансы: фактические поступления по дате оплаты; задолженность рассчитана по существующим правилам. Данные на '+data.cutoff+'.'),e('h3','Должники'),table(['Лагерь','Начислено всего','Получено всего','Долг','Просрочено'],m.finance.clients.filter(r=>r.debt>0).sort((a,b)=>b.debt-a.debt).map(r=>[r.client_name,rub(r.charged),rub(r.received),rub(r.debt),rub(r.overdue)])),e('h3','Поступления по продуктам'),table(['Продукт','За месяц','За всё время','Остаток'],Object.entries(m.finance.products).map(([k,v])=>[labels[k]||k,rub(v.periodReceived),rub(v.received),rub(v.debt)]))); 
+   body.append(e('p','Финансы: фактические поступления по дате оплаты; задолженность рассчитана по существующим правилам. Данные на '+data.cutoff+'.'),e('h3','Должники'),table(['Лагерь','Начислено всего','Получено всего','Долг','Просрочено'],m.finance.clients.filter(r=>r.debt>0).sort((a,b)=>b.debt-a.debt).map(r=>[r.client_name,rub(r.charged),rub(r.received),rub(r.debt),rub(r.overdue)])),e('h3','Поступления по продуктам'),table(['Продукт','За месяц','За всё время','Остаток'],Object.entries(m.finance.products).map(([k,v])=>[labels[k]||k,rub(v.periodReceived),rub(v.received),rub(v.debt)]))); 
    body.append(e('h3','Детализация дебиторки'),table(['Лагерь','Договор','Период','Продукт','Начислено / остаток сверки','Осталось'],m.finance.clients.flatMap(r=>[...r.chargeRows,...r.openingRows].filter(c=>c.remaining>0).map(c=>[r.client_name,cn(c.contract_id),c.month||c.as_of,labels[c.product_type]||c.product_type,rub(c.cents),rub(c.remaining)]))),e('h3','Фактические оплаты за месяц'),table(['Лагерь','Договор','Дата','Продукт','Сумма'],m.finance.clients.flatMap(r=>r.paymentRows.filter(p=>p.payment_date.slice(0,7)===month).map(p=>[r.client_name,cn(p.contract_id),p.payment_date,labels[p.product_type]||p.product_type,rub(p.cents)]))));
   }else if(tab==='clients'){
    heading('Клиентская база');filters((box,q,f)=>{const rows=m.matrix.filter(c=>c.client_name.toLocaleLowerCase('ru').includes(q)&&(f==='all'||f==='active'&&c.active||f==='debt'&&m.finance.clients.find(r=>r.client_id===c.client_id)?.debt>0));box.append(table(['Лагерь','Статус','Договоры','Продукты','Битрикс CampBox','Битрикс TravelLine','Получено','Долг'],rows.map(c=>{const crm=data.crm.find(x=>x.client_id===c.client_id)||{},fin=m.finance.clients.find(r=>r.client_id===c.client_id);return [c.client_name,c.active?'Активен':'Неактивен',data.contracts.filter(x=>x.client_id===c.client_id).map(x=>x.contract_number||'Без номера').join(', ')||'—',Object.keys(c.products).filter(k=>c.products[k]==='connected').map(k=>labels[k]).join(', ')||'—',link(crm.bitrix_campbox),link(crm.bitrix_travelline),rub(fin?.received),rub(fin?.debt)]})))},[['all','Все клиенты'],['active','Активные'],['debt','С задолженностью']]);
@@ -108,7 +78,7 @@ window.campboxMarketingOpen=async function(){
   }
  }
  async function load(){
-  const req=++requestNo;directionRequest++;directionAggregate=null;month=period.value;if(!month||month>today().slice(0,7)){period.value=today().slice(0,7);month=period.value}status.textContent='Загрузка…';data=null;m=null;render();
+  const req=++requestNo;month=period.value;if(!month||month>today().slice(0,7)){period.value=today().slice(0,7);month=period.value}status.textContent='Загрузка…';data=null;m=null;render();
   try{const res=await sb.rpc('sales_marketing_snapshot',{p_month:month+'-01'});if(!valid()||req!==requestNo)return;if(res.error)throw res.error;data=res.data;m=model(data,month);status.textContent='Данные на '+data.cutoff;render()}catch(error){if(valid()&&req===requestNo){body.replaceChildren(e('p','Не удалось получить данные: '+(error.message||String(error))),b('Повторить',load));status.textContent='Ошибка загрузки'}}
  }
  period.onchange=load;await load();
