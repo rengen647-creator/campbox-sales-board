@@ -16,10 +16,10 @@
   <meta name="robots" content="noindex,nofollow,noarchive" />
   <meta name="referrer" content="no-referrer" />
   <title>CampBox — Sales Board</title>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./vendor-supabase-2-121-0.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="./vendor-exceljs-4-4-0.js" integrity="sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz"></script>
+  <script src="./vendor-jszip-3-10-1.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG"></script>
   <script src="./sales-coach.js?v=20261103signedfact"></script>
 
 
@@ -39,7 +39,14 @@
 <link rel="stylesheet" href="./team-daily-cards.css?v=20261215requisites">
 <script src="./marketing-board.js?v=20261228rollbackplans"></script>
 </head>
-<body>
+<body class="startup-mode">
+<style id="startupGuardStyle">body.startup-mode .v13-sidebar,body.startup-mode #v13MobileNav,body.startup-mode #v13MobileMore,body.startup-mode #mobileBar,body.startup-mode #retentionView{display:none!important}</style>
+<div id="startupScreen" class="screen" role="status" aria-live="polite">
+  <div class="auth-card">
+    <div class="auth-brand"><div class="logo">CB</div><div><h2 id="startupTitle">Подключаем доску</h2><p id="startupMessage" style="margin:0">Проверяем защищённый вход…</p></div></div>
+    <button id="startupRetry" class="btn primary hidden" type="button" onclick="location.reload()">Повторить загрузку</button>
+  </div>
+</div>
 
 <div id="configScreen" class="screen hidden">
   <div class="auth-card">
@@ -373,7 +380,15 @@ function parseReflection(raw){
 function packReflection(v){return JSON.stringify({__type:'daily_reflection',result:(v.result||'').trim(),blockers:(v.blockers||'').trim(),tomorrow:(v.tomorrow||'').trim(),reasons:Array.isArray(v.reasons)?v.reasons:[],contracts:Array.isArray(v.contracts)?v.contracts.map(normalizeContract):[]})}
 function reflectionState(raw){const r=parseReflection(raw),parts=[!!r.result.trim(),!!(r.blockers.trim()||r.reasons.length),!!r.tomorrow.trim()],n=parts.filter(Boolean).length;return {data:r,count:n,state:n===3?'done':n>0?'partial':'empty',label:n===3?'Готово':n>0?'Частично':'Заполнить'}}
 function setStatus(text,kind=''){const el=$('saveStatus');el.textContent=text;el.style.color=kind==='bad'?'#ff9ca8':kind==='good'?'#74e7b7':''}
-function showOnly(id){['configScreen','authScreen','pendingScreen','mainApp','marketingApp'].forEach(x=>$(x).classList.toggle('hidden',x!==id));document.body.classList.toggle('marketing-mode',id==='marketingApp');if(id!=='marketingApp')window.campboxMarketingClose?.()}
+let startupTimer=null;
+function showOnly(id){['startupScreen','configScreen','authScreen','pendingScreen','mainApp','marketingApp'].forEach(x=>$(x).classList.toggle('hidden',x!==id));document.body.classList.toggle('startup-mode',id==='startupScreen');if(id!=='startupScreen'&&startupTimer!==null){clearTimeout(startupTimer);startupTimer=null;}document.body.classList.toggle('marketing-mode',id==='marketingApp');if(id!=='marketingApp')window.campboxMarketingClose?.()}
+function showStartupError(error){
+  if(startupTimer!==null){clearTimeout(startupTimer);startupTimer=null;}
+  const kind=error?.message==='CB_SDK_UNAVAILABLE'?'sdk':error?.message==='CB_BOOT_TIMEOUT'?'timeout':'session';
+  const message=kind==='sdk'?'Не загрузился модуль защищённого входа. Проверьте подключение к интернету и попробуйте ещё раз.':kind==='timeout'?'Подключение занимает больше времени, чем обычно. Можно подождать или повторить загрузку. Данные не изменены.':'Не удалось проверить защищённый вход. Данные не изменены. Повторите загрузку.';
+  showOnly('startupScreen');$('startupTitle').textContent='Не удалось открыть доску';$('startupMessage').textContent=message;$('startupRetry').classList.remove('hidden');
+  console.warn('[CampBox] startup: '+kind);
+}
 function setAuthView(view){['loginForm','signupForm','forgotForm','resetForm'].forEach(id=>$(id).classList.toggle('hidden',id!==view))}
 function showSignup(on){setAuthView(on?'signupForm':'loginForm');$('loginError').textContent='';$('signupMessage').textContent=''}
 function showLogin(){setAuthView('loginForm');$('loginError').className='error';$('loginError').textContent=''}
@@ -941,19 +956,21 @@ function bind(){
 async function init(){
   bind();
   if(SUPABASE_URL.startsWith('PASTE_')||SUPABASE_ANON_KEY.startsWith('PASTE_')){showOnly('configScreen');return}
+  if(typeof window.supabase?.createClient!=='function')throw new Error('CB_SDK_UNAVAILABLE');
   sb=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
   let recoverySeen=false;
   sb.auth.onAuthStateChange((event,session)=>{
     if(event==='PASSWORD_RECOVERY'){recoverySeen=true;setTimeout(enterPasswordRecovery,0);return}
     if(recoverySeen)return;
-    setTimeout(()=>handleSession(session),0);
+    setTimeout(()=>handleSession(session).catch(showStartupError),0);
   });
   const recoveryUrl=location.hash.includes('type=recovery')||location.search.includes('type=recovery');
-  const {data}=await sb.auth.getSession();
+  const {data,error}=await sb.auth.getSession();
   if(recoveryUrl){recoverySeen=true;enterPasswordRecovery();return}
-  if(!recoverySeen)await handleSession(data.session);
+  if(!recoverySeen){if(error||!data)throw new Error('CB_SESSION_UNAVAILABLE');await handleSession(data.session);}
 }
-init();
+startupTimer=setTimeout(()=>showStartupError(new Error('CB_BOOT_TIMEOUT')),20000);
+init().catch(showStartupError);
 
 function initPWA(){
   const standalone=window.matchMedia?.('(display-mode: standalone)').matches||window.navigator.standalone===true;
