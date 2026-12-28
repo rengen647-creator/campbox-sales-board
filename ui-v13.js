@@ -15,10 +15,12 @@
     })||null;
   }
   function cleanupEmpty(node){if(node&&node.parentNode&&node.children.length===0)node.remove();}
-  var v4Pages=['v4-overview','v4-clients','v4-products','v4-audit'];
+  var v4Pages=['v4-overview','v4-clients','v4-products','v4-audit','v4-results'];
+  function resultManager(){return typeof salesBusinessAllowed==='function'&&salesBusinessAllowed();}
   function v4Manager(){return typeof isManager==='function'&&isManager()&&currentProfile?.active===true&&!!currentUser?.id;}
   function titleMeta(id){
     var m={
+      'v4-results':['Управление результатом','Прогноз и пробелы, договоры, деньги и развитие действующей базы.'],
       'v4-overview':['Пульт руководителя','Ключевые показатели, риски и точки роста коммерческого направления.'],
       'v4-clients':['Клиентская база','Все лагеря, договоры, продукты и ссылки на CRM.'],
       'v4-products':['Продукты','Подключения, охват и возможности допродаж.'],
@@ -41,7 +43,7 @@
       const panel=document.getElementById('retentionView');if(panel){panel.hidden=true;panel.classList.add('hidden')}
     }
     document.getElementById('retentionSidebarNav')?.classList.remove('active');
-    if(!screen(id)||(v4Pages.includes(id)&&!v4Manager()))id='today';
+    if(!screen(id)||(v4Pages.includes(id)&&!v4Manager())||(id==='v4-results'&&!resultManager()))id='today';
     closeMore();
     if(id!=='team')V.managerOpen=false;
     V.view=id;
@@ -77,6 +79,7 @@
     var manager=typeof isManager==='function'&&isManager();
     var items=[];
     if(manager)items.push(['funnel','📊','Воронка']);
+    if(resultManager())items.push(['v4-results','▣','Управление результатом']);
     if(v4Manager())items.push(['v4-overview','▦','Пульт руководителя'],['v4-clients','👥','Клиентская база'],['v4-products','▤','Продукты'],['v4-audit','◷','Журнал действий']);
     items.push(['contracts','✍️','Контрактинг'],['analytics','📈','Аналитика'],['summary','✅','Итоги'],['salary','💰','Зарплата'],['finance','💳','Финансы']);
     items.push(['report','🧾','Отчёт']);
@@ -90,7 +93,7 @@
     var sidebar=el('aside','v13-sidebar',
       '<div class="v13-brand"><div class="v13-logo">CB</div><div><b>CampBox Sales</b><small>Sales Coach · V13</small></div></div>'+
       '<nav class="v13-nav">'+
-      navButton('v4-overview','▦','Пульт руководителя')+navButton('v4-clients','👥','Клиентская база')+navButton('v4-products','▤','Продукты')+navButton('v4-audit','◷','Журнал действий')+
+      navButton('v4-overview','▦','Пульт руководителя')+navButton('v4-results','▣','Управление результатом')+navButton('v4-clients','👥','Клиентская база')+navButton('v4-products','▤','Продукты')+navButton('v4-audit','◷','Журнал действий')+
       navButton('today','⚡','Сегодня')+navButton('month','🎯','Месяц')+navButton('funnel','📊','Воронка')+
       navButton('contracts','✍️','Контрактинг')+navButton('team','👥','Команда')+navButton('analytics','📈','Аналитика')+
       navButton('summary','✅','Итоги')+navButton('report','🧾','Отчёт')+navButton('salary','💰','Зарплата')+navButton('finance','💳','Финансы')+
@@ -162,6 +165,8 @@
     if(miniGrid){miniGrid.classList.add('v13-analytics-legacy');screen('analytics').appendChild(miniGrid);}
 
     createLiveBlocks();
+    var resultEntry=el('section','card v13-block','<div class="v13-section-title"><div><h2>Управление результатом</h2><p>План и факт по трём направлениям, договоры и запуск, деньги на горизонте 7/30 дней, допродажи.</p></div></div><div class="v13-body"><button type="button" class="btn primary" data-v13-view="v4-results">Открыть управление результатом →</button></div>');
+    resultEntry.id='salesResultHomeEntry';resultEntry.hidden=true;resultEntry.addEventListener('click',function(e){if(e.target.closest('[data-v13-view]')&&resultManager())go('v4-results')});screen('today').prepend(resultEntry);
     installSafeSubsections(sidebar);
 
     var oldMobile=document.getElementById('mobileBar');if(oldMobile)oldMobile.style.display='none';
@@ -541,8 +546,9 @@
   function refresh(){
     if(!V.built)return;updateSide();
     var manager=typeof isManager==='function'&&isManager();
-    if(v4Pages.includes(V.view)&&!v4Manager()){go('today');return;}
+    if((v4Pages.includes(V.view)&&!v4Manager())||(V.view==='v4-results'&&!resultManager())){go('today');return;}
     v4Pages.forEach(function(id){document.querySelectorAll('[data-v13-view="'+id+'"]').forEach(function(b){b.hidden=!v4Manager();});});
+    document.querySelectorAll('[data-v13-view="v4-results"],#salesResultHomeEntry').forEach(function(b){b.hidden=!resultManager();});
     document.querySelectorAll('[data-v4-manager-group]').forEach(function(b){b.hidden=!v4Manager();});
     document.querySelectorAll('[data-v13-view="report"]').forEach(function(b){b.style.display='';});
     document.querySelectorAll('.v13-nav [data-v13-view="salary"]').forEach(function(b){b.classList.add('salary-nav-separator');});

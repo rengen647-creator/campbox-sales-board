@@ -167,14 +167,15 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
   async function request(q){const {data,error}=await q;if(error)throw error;return data}
   let epoch=0,directionSaving=false,managementSaving=false;
   function authorized(){return typeof isManager==='function'&&isManager()&&currentProfile?.active===true&&!!currentUser?.id;}
-  const routes={'v4-overview':'overview','v4-clients':'clients','v4-products':'products','v4-audit':'audit',finance:'register'};
+  const routes={'v4-results':'result-plan','v4-overview':'overview','v4-clients':'clients','v4-products':'products','v4-audit':'audit',finance:'register'};
   function mount(route){
+    if(route==='v4-results'&&!(typeof salesBusinessAllowed==='function'&&salesBusinessAllowed()))return;
     const host=document.getElementById('v13-'+route);if(!host||!authorized()||!routes[route])return;
     if(host.querySelector('#salesV4Panel'))return;
     const owner=currentUser.id,token=++epoch;
-    const active=()=>token===epoch&&authorized()&&currentUser.id===owner&&section.isConnected;
+    const active=()=>token===epoch&&authorized()&&currentUser.id===owner&&section.isConnected&&(route!=='v4-results'||(typeof salesBusinessAllowed==='function'&&salesBusinessAllowed()));
     const section=el('section',undefined,'card pad');section.id='salesV4Panel';section.dataset.design='5';
-    const titles={'v4-overview':['Коммерческая сводка','Ключевые показатели и отклонения'], 'v4-clients':['Клиентская база','Карточка клиента, договоры и CRM'], 'v4-products':['Продуктовая матрица','Подключения и потенциал допродаж'], 'v4-audit':['История изменений','Последние изменения и версии реестров'],finance:['Финансы','Счета, фактические поступления и задолженность — отдельно']};
+    const titles={'v4-results':['Управление результатом','Действующие данные · анализ без изменения расчётов'],'v4-overview':['Коммерческая сводка','Ключевые показатели и отклонения'], 'v4-clients':['Клиентская база','Карточка клиента, договоры и CRM'], 'v4-products':['Продуктовая матрица','Подключения и потенциал допродаж'], 'v4-audit':['История изменений','Последние изменения и версии реестров'],finance:['Финансы','Счета, фактические поступления и задолженность — отдельно']};
     const heading=el('h2',titles[route][0]);const note=el('p',titles[route][1],'sales-v4-muted');const status=el('p');status.setAttribute('role','status');status.className='sales-v5-status';
     const actions=el('div',undefined,'sales-v4-actions');const content=el('div');content.className='sales-v5-content';const top=el('div',undefined,'sales-v5-heading');top.append(heading,note);section.append(top,actions,status,content);host.prepend(section);
     let data=null,register=null,closed=null,selectedMonth=month(),view=routes[route],clientId='',contractId='';
@@ -199,32 +200,36 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
     const showError=e=>{if(active())status.textContent='Ошибка: '+(e?.message||String(e))};
     const run=fn=>async()=>{if(!active())return;try{status.textContent='Загрузка…';await fn();if(active())status.textContent='Готово'}catch(e){showError(e)}};
     async function refresh(){
-      financeData=null;invalidateDirectionData();managementPlanUpdates.clear();
+      const refreshVersion=route==='v4-results'?++resultRefreshVersion:0;
+      if(route==='v4-results'){financePending=null;content.replaceChildren(el('p','Обновление данных…'));}financeData=null;invalidateDirectionData();managementPlanUpdates.clear();if(route==='v4-results')resultLoads={};
       const [clients,contracts,products,terms,crm,overrides]=await Promise.all([
         all('salary_clients','id,client_name,active,contract_number'),all('salary_contracts','id,client_id,contract_number,status,signed_date,credited_date'),
         all('salary_client_products','id,contract_id,client_id,product_type,active'),
         all('sales_v4_billing_terms','*','contract_id','effective_month'),all('sales_v4_client_crm','*','client_id'),
         all('sales_v4_product_status','*','client_id','product_type')
       ]);
-      if(!active())return;data={clients,contracts,products,terms,crm,overrides};render();
+      if(!active()||(route==='v4-results'&&refreshVersion!==resultRefreshVersion))return;data={clients,contracts,products,terms,crm,overrides};render();
     }
     function tabs(){
       actions.replaceChildren();
-      const list=route==='v4-overview'?cockpitTabs:route==='finance'?[['register','Реестры начислений'],['minimum','Минимальные начисления'],['terms','Тарифы'],['debt','Дебиторская задолженность'],['opening','Начальные остатки'],['receipts','Поступления'],['bulkreceipts','Массовый учёт оплат'],['ledger','История начислений'],['receiptstats','Аналитика поступлений']]:[];
-      const nav=['v4-overview','finance'].includes(route)?el('div',undefined,'sales-v4-cockpit-tabs sales-v5-tabs'):actions;
+      const list=route==='v4-results'?resultTabs:route==='v4-overview'?cockpitTabs:route==='finance'?[['register','Реестры начислений'],['minimum','Минимальные начисления'],['terms','Тарифы'],['debt','Дебиторская задолженность'],['opening','Начальные остатки'],['receipts','Поступления'],['bulkreceipts','Массовый учёт оплат'],['ledger','История начислений'],['receiptstats','Аналитика поступлений']]:[];
+      const nav=['v4-overview','finance','v4-results'].includes(route)?el('div',undefined,'sales-v4-cockpit-tabs sales-v5-tabs'):actions;
       if(nav!==actions){nav.setAttribute('role','group');nav.setAttribute('aria-label',route==='finance'?'Разделы финансов':'Разделы пульта руководителя');actions.append(nav)}
       for(const [id,title] of list){
         const b=button(title,()=>{view=id;render();if(route==='v4-overview')actions.querySelector('[aria-pressed=true]')?.focus({preventScroll:true})});b.setAttribute('aria-pressed',String(view===id));nav.append(b);
       }
       const tools=el('div',undefined,'sales-v5-toolbar');const reload=button('Обновить',run(refresh));reload.classList.add('sales-v4-cockpit-refresh');tools.append(reload);if(route==='v4-overview'){const access=button('Управление доступами',()=>{if(authorized()&&typeof openAccess==='function')openAccess()});tools.append(access)}actions.append(tools)
     }
-    function render(){if(!active())return;directionViewUpdate=null;managementViewUpdate=null;section.dataset.view=view;tabs();content.replaceChildren();if(route==='finance'){const legacy={receipts:'payments',ledger:'charges',receiptstats:'summary'}[view];host.toggleAttribute('data-v4-billing-only',!legacy);if(legacy){window.salesFinanceSelectTab?.(legacy);content.append(el('p','Обычные договоры: отдельные продажи МУЗ и Comfort Booking отражаются в объединённой дебиторке и в реестре самостоятельных продуктов.','sales-v4-muted'),button('Самостоятельные продукты',()=>{window.v13Go('salary');window.salaryOpenStandalone?.()}));return;}}if(!data){const loading=el('div',undefined,'sales-v5-skeleton');loading.setAttribute('aria-label','Загрузка данных');for(let i=0;i<4;i++)loading.append(el('div'));content.append(loading,el('p','Если данные не загрузились, нажмите «Обновить».','sales-v4-muted'));return}if(view==='overview')renderOverview();else if(view==='annual')renderAnnualPlan();else if(view==='money')renderFinanceDashboard(true,'summary');else if(view==='clientmoney')renderFinanceDashboard(true,'clients');else if(view==='coverage')renderCoverage();else if(view==='register')renderProductReport();else if(view==='bulkreceipts')renderBulkReceipts();else if(view==='minimum')renderRegister();else if(view==='terms')renderTerms();else if(view==='debt')renderDebt();else if(view==='opening')renderOpeningBalances();else if(view==='clients')renderClients();else if(view==='audit')renderAudit();else renderProducts();}
+    function render(){if(!active())return;directionViewUpdate=null;managementViewUpdate=null;section.dataset.view=view;tabs();content.replaceChildren();if(route==='finance'){const legacy={receipts:'payments',ledger:'charges',receiptstats:'summary'}[view];host.toggleAttribute('data-v4-billing-only',!legacy);if(legacy){window.salesFinanceSelectTab?.(legacy);content.append(el('p','Обычные договоры: отдельные продажи МУЗ и Comfort Booking отражаются в объединённой дебиторке и в реестре самостоятельных продуктов.','sales-v4-muted'),button('Самостоятельные продукты',()=>{window.v13Go('salary');window.salaryOpenStandalone?.()}));return;}}if(!data){const loading=el('div',undefined,'sales-v5-skeleton');loading.setAttribute('aria-label','Загрузка данных');for(let i=0;i<4;i++)loading.append(el('div'));content.append(loading,el('p','Если данные не загрузились, нажмите «Обновить».','sales-v4-muted'));return}if(route==='v4-results')renderResults();else if(view==='overview')renderOverview();else if(view==='annual')renderAnnualPlan();else if(view==='money')renderFinanceDashboard(true,'summary');else if(view==='clientmoney')renderFinanceDashboard(true,'clients');else if(view==='coverage')renderCoverage();else if(view==='register')renderProductReport();else if(view==='bulkreceipts')renderBulkReceipts();else if(view==='minimum')renderRegister();else if(view==='terms')renderTerms();else if(view==='debt')renderDebt();else if(view==='opening')renderOpeningBalances();else if(view==='clients')renderClients();else if(view==='audit')renderAudit();else renderProducts();}
     function table(headers,rows){const wrap=el('div',undefined,'sales-v4-scroll');wrap.tabIndex=0;wrap.setAttribute('aria-label','Таблица: '+headers.slice(0,3).join(', '));const t=el('table');const head=el('thead'),hr=el('tr'),body=el('tbody');const numeric=h=>/сумма|начислен|получено|поступило|остаток|просрочено|задолженность|без ндс|^ндс$|итого|^факт$|^цель$|выполнение|отклонение|накопительно|подключено|не предложен|в работе|не проверено/i.test(h)&&!/карточка|статус|период|срок|дата/i.test(h);let order=-1,dir=1;const cells=[];function value(td){const s=td.textContent.trim();if(/^[+−-]?[\d\s\u00a0\u202f]+(?:[,.]\d+)?\s*(?:₽|%)?$/.test(s))return Number(s.replace(/[\s\u00a0\u202f₽%]/g,'').replace(',','.').replace('−','-'));return s}for(const [i,h] of headers.entries()){const th=el('th');th.scope='col';if(numeric(h))th.classList.add('sales-v5-num');if(!h||/карточка|действия|редактирование/i.test(h)){th.textContent=h}else{const b=button(h,()=>{dir=order===i?-dir:1;order=i;for(const c of cells)c.removeAttribute('aria-sort');th.setAttribute('aria-sort',dir===1?'ascending':'descending');const items=[...body.rows];items.sort((a,b)=>{const x=value(a.cells[i]),y=value(b.cells[i]);return dir*(typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y),'ru',{numeric:true}))});body.append(...items)});b.className='sales-v5-sort';b.setAttribute('aria-label','Сортировать: '+h);th.append(b)}cells.push(th);hr.append(th)}head.append(hr);t.append(head);for(const row of rows){const tr=el('tr');for(const [i,x] of row.entries()){const td=el('td');if(numeric(headers[i]||''))td.classList.add('sales-v5-num');if(x instanceof Node)td.append(x);else td.textContent=x??'';tr.append(td)}body.append(tr)}t.append(body);wrap.append(t);if(/лагерь|клиент/i.test(headers[0]))wrap.classList.add('sales-v5-sticky-name');if(!rows.length){const empty=el('p','Нет записей','sales-v5-empty');wrap.append(empty)}return wrap;}
     const name=id=>data.clients.find(x=>x.id===id)?.client_name||'Неизвестный лагерь';
     const todayMsk=()=>new Date(Date.now()+3*3600000).toISOString().slice(0,10);
     let financeData=null,financePending=null,financePeriod=todayMsk().slice(0,7);
     function loadFinance(){
       if(financeData)return Promise.resolve(financeData);
+      if(route==='v4-results'&&!financePending){
+        const gen=resultRefreshVersion;const pending=Promise.all([all('sales_finance_charges','id,contract_id,month,product_type,amount,due_date,note'),all('salary_payments','id,contract_id,client_id,payment_date,product_type,amount,status,event_type,comment'),all('sales_v4_opening_balances','id,contract_id,product_type,as_of,amount,due_date,note'),window.StandaloneProducts.load(sb)]).then(([charges,payments,openingBalances,standalone])=>{if(!active()||gen!==resultRefreshVersion)throw Error('Данные устарели');return financeData={charges,payments,openingBalances,standalone}}).finally(()=>{if(financePending===pending)financePending=null});financePending=pending;
+      }
       if(!financePending)financePending=Promise.all([all('sales_finance_charges','id,contract_id,month,product_type,amount,due_date,note'),all('salary_payments','id,contract_id,client_id,payment_date,product_type,amount,status,event_type,comment'),all('sales_v4_opening_balances','id,contract_id,product_type,as_of,amount,due_date,note'),window.StandaloneProducts.load(sb)]).then(([charges,payments,openingBalances,standalone])=>financeData={charges,payments,openingBalances,standalone}).finally(()=>financePending=null);
       return financePending;
     }
@@ -470,6 +475,83 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
       }
       (async()=>{try{[plans,operational]=await Promise.all([all('sales_v4_management_plans','year,month_no,value,updated_at','year','month_no'),all('month_settings','month,target_plan','month')]);plans=mergePlanRows(plans,managementPlanUpdates,managementKey);managementPlanUpdates.clear();managementViewUpdate=applyManagementRow;draw()}catch(e){if(host.isConnected)host.replaceChildren(el('h3','Годовой план и ежемесячные цели'),el('p','Не удалось загрузить план: '+e.message));}})();
     }
+    // Read-only management view: actual registries and explicit unavailable data.
+    const resultTabs=[['result-plan','Прогноз плана'],['result-funnel','Воронка сделок'],['result-handoff','Договор → запуск'],['result-money','Деньги 7/30'],['result-growth','Рост по базе']];
+    let resultPeriod='',resultLoads={},resultRefreshVersion=0;
+    function resultLoad(key,fn){
+      const cache=resultLoads;if(!cache[key])cache[key]=Promise.resolve().then(fn).catch(e=>{delete cache[key];throw e});
+      return resultLoads[key];
+    }
+    function renderResults(){
+      const host=el('section',undefined,'sales-v4-cockpit-block');content.append(host);
+      const note=(t)=>host.append(el('p',t,'sales-v4-muted'));
+      const cards=(items)=>host.append(metricGrid(items));
+      const link=(title,route)=>host.append(button(title,()=>window.v13Go(route)));
+      const good=()=>active()&&host.isConnected;
+      const fail=()=>{if(good()){host.replaceChildren(el('p','Нет доступных данных: загрузка не завершена. Нажмите «Обновить».','sales-v4-muted'));}};
+      const today=todayMsk(), current=today.slice(0,7);
+      const choose=typeof selectedMonth==='string'&&/^\d{4}-\d{2}$/.test(selectedMonth)?selectedMonth:current;
+      if(!resultPeriod)resultPeriod=choose;
+      if(view==='result-plan'){
+        const controls=el('div',undefined,'sales-v4-actions');const period=field(controls,'Месяц плана',input('month',resultPeriod));period.onchange=()=>{if(!/^\d{4}-\d{2}$/.test(period.value))return;resultPeriod=period.value;render()};
+        host.append(controls);note('План и подтверждённый факт раздельно по направлениям. Обещания и прогнозы по конкретным сделкам пока не ведутся в доске.');
+        const body=el('div');host.append(body,button('Открыть планы и корректировать в действующем разделе',()=>{window.v13Go('v4-overview');document.getElementById('salesV4Panel')?.querySelectorAll('button').forEach(b=>{if(b.textContent==='План-факт')b.click()})}));
+        body.append(el('p','Загрузка планов…'));
+        const periodValue=resultPeriod,year=Number(periodValue.slice(0,4)),monthNo=Number(periodValue.slice(5,7));
+        const draws=Promise.all([resultLoad('plans',()=>Promise.all([all('sales_v4_management_plans','year,month_no,value','year','month_no'),all('month_settings','month,target_plan','month')])),loadDirectionData()]);
+        draws.then(([[plans,operational],d])=>{
+          if(!good())return;
+          const count=data.contracts.filter(c=>c.status!=='terminated'&&!!(c.credited_date||c.signed_date)&&(c.credited_date||c.signed_date)<=today&&(c.credited_date||c.signed_date).slice(0,7)===periodValue).length;
+          const cb=plans.find(p=>p.year===year&&p.month_no===monthNo)?.value??operational.find(p=>p.month===periodValue+'-01')?.target_plan??null;
+          const rows=[['CampBox',cb,count,'Договоры по дате зачёта']];
+          for(const [code,label] of [['site','Сайты'],['comfort_booking','Comfort Booking']]){
+            const m=core.directionPlanModel(code,year,today,d.plans,d.sites,d.standalone);
+            rows.push([label,m.goals[monthNo-1],m.facts[monthNo-1],code==='site'?'Подписанные сайты, шт.':'Подключения продукта']);
+          }
+          body.replaceChildren(table(['Направление','План','Факт','Осталось до плана','Источник'],rows.map(([label,plan,fact,basis])=>[label,plan==null?'Не задан':String(plan),String(fact),plan==null?'—':String(Math.max(plan-fact,0)),basis])));
+        }).catch(fail);
+      }else if(view==='result-funnel'){
+        note('Когортная воронка сделок недоступна: в доске отсутствуют стабильный идентификатор сделки, история отдельных этапов и источник лида. Активности менеджеров не являются конверсией сделок.');
+        cards([['Когортная конверсия','Нет данных','Нужна история этапов CRM'],['Атрибуция лида','Нет данных','Не ведётся источник сделки'],['Обязательства по сделкам','Нет данных','Не равны следующему контакту']]);
+        link('Действующая воронка активностей','funnel');link('Договоры и следующий шаг','contracts');
+      }else if(view==='result-handoff'){
+        const controls=el('div',undefined,'sales-v4-actions');const period=field(controls,'Месяц подписания',input('month',resultPeriod));period.onchange=()=>{if(!/^\d{4}-\d{2}$/.test(period.value))return;resultPeriod=period.value;render()};
+        host.append(controls);note('Подтверждённая передача и оплата — отдельные признаки. Запуск CampBox по договору не фиксируется в доступном источнике. Предоплата возможна до запуска.');
+        host.append(el('p','Загрузка подтверждений…'));
+        const query=resultLoad('handoff',async()=>{
+          const events=await all('sales_training_handoff_events','id,sales_user_id,contract_key,salary_contract_id,source_revision');
+          const latest=new Map();for(const e of events){const key=e.sales_user_id+'|'+e.contract_key;const old=latest.get(key);if(!old||Number(old.source_revision)<Number(e.source_revision))latest.set(key,e)}
+          const ids=[...latest.values()].map(e=>e.id);const ack=[];
+          for(let i=0;i<ids.length;i+=100){const part=await request(sb.from('csm_training_handoff_acks').select('event_id').in('event_id',ids.slice(i,i+100)));ack.push(...(part||[]))}
+          return {latest:[...latest.values()],ack:new Set(ack.map(x=>x.event_id))};
+        });
+        Promise.all([query,loadFinance()]).then(([h])=>{
+          if(!good())return;const period=resultPeriod;
+          const contracts=data.contracts.filter(c=>c.status!=='terminated'&&c.signed_date&&c.signed_date<=today&&c.signed_date.slice(0,7)===period);
+          const paid=new Set(financeData.payments.filter(x=>x.event_type==='payment'&&['confirmed','paid'].includes(x.status)&&Number(x.amount)>0&&x.payment_date&&x.payment_date<=today).filter(x=>contracts.some(c=>c.id===x.contract_id&&c.client_id===x.client_id)).map(x=>x.contract_id));
+          const transferred=new Set(h.latest.filter(x=>h.ack.has(x.id)&&contracts.some(c=>c.id===x.salary_contract_id)).map(x=>x.salary_contract_id));
+          host.replaceChildren(controls,el('p','Подписано в '+period+'; статусы оплаты и передачи на '+today+'.','sales-v4-muted'));
+          cards([['Подписано',String(contracts.length),'Реестр договоров'],['КСМ подтвердил',String(transferred.size),'Подтверждение последней передачи'],['Запуск','Нет данных','Нет единой даты запуска'],['Первая оплата',String(paid.size),'Договоры с подтверждённой оплатой']]);link('Договоры и передача','contracts');
+        }).catch(fail);
+      }else if(view==='result-money'){
+        note('Сроки оплаты по расчётной задолженности на '+today+'. Горизонт 30 дней уже включает 7 дней; это не обещания клиентов.');
+        host.append(el('p','Загрузка финансов…'));loadFinance().then(()=>{
+          if(!good())return;const s=snapshot(current);const cutoff=s.cutoff;
+          const horizon=n=>{const d=new Date(cutoff+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+          const rows=s.clients.flatMap(c=>[...c.chargeRows,...c.openingRows]).filter(r=>Number.isSafeInteger(r.remaining)&&r.remaining>0&&!r.reconciled);
+          const within=n=>rows.filter(r=>/^\d{4}-\d{2}-\d{2}$/.test(r.due_date||'')&&r.due_date>=cutoff&&r.due_date<=horizon(n)).reduce((a,r)=>a+r.remaining,0);
+          host.replaceChildren(el('p','Расчёт на '+cutoff+' · согласно данным финансов. 30 дней включает 7 дней; ожидаемые деньги не равны полученным.','sales-v4-muted'));
+          cards([['Получено за месяц',rub(s.total.periodReceived),'Подтверждённые платежи'],['Просрочка',rub(s.total.overdue),'Дата оплаты ранее '+cutoff],['К оплате за 7 дней',rub(within(7)),'Сегодня — '+horizon(7)],['К оплате за 30 дней',rub(within(30)),'Сегодня — '+horizon(30)],['Без срока',rub(s.total.noDue),'Нужно уточнить дату'],['Обещано','Нет данных','Обещания оплат не ведутся']]);host.append(financeNotice());link('Дебиторская задолженность и сверка','finance');
+        }).catch(fail);
+      }else if(view==='result-growth'){
+        note('Фактические статусы активной клиентской базы. Не предложено — возможная точка роста, а не подтверждённый интерес; не проверено — не равно отсутствию продукта.');
+        const matrix=core.productMatrix(data.clients,data.contracts,data.products,data.overrides).filter(c=>c.active);
+        cards([['Активные клиенты',String(matrix.length),'Из клиентской базы'],['MRR сопровождения','Нет данных','Нет подтверждённой регулярной выручки по подписке']]);
+        host.append(table(['Продукт','Подключён','Не предложен','В работе','Не проверен','Отключён'],core.productCodes.filter(p=>p!=='acquiring').map(p=>[labels[p],...['connected','not_offered','working','unknown','disconnected'].map(st=>String(matrix.filter(c=>st==='working'?['offered','connecting'].includes(c.products[p]):c.products[p]===st).length))])));
+        link('Открыть продуктовую матрицу','v4-products');
+      }
+    }
+
     function renderOverview(){
       const now=todayMsk(),year=Number(now.slice(0,4)),month=now.slice(0,7);
       const activeContracts=data.contracts.filter(c=>c.status==='active'&&data.clients.some(x=>x.id===c.client_id&&x.active));
@@ -909,9 +991,10 @@ if(typeof window!=='undefined')window.createSalesV4RegisterExcel=createRegisterE
   }
   const old=window.salesFinanceOpen;
   function unmount(){const p=document.getElementById('salesV4Panel');if(p){epoch++;p.remove()}}
-  window.salesV4Navigate=function(route){const p=document.getElementById('salesV4Panel');if(!authorized()||!routes[route]){unmount();return;}if(p?.parentElement?.id==='v13-'+route)return;unmount();mount(route);};
+  window.salesBusinessReset=()=>{const p=document.getElementById('salesV4Panel');if(p?.parentElement?.id==='v13-v4-results')unmount()};
+  window.salesV4Navigate=function(route){const p=document.getElementById('salesV4Panel');if(!authorized()||!routes[route]||(route==='v4-results'&&!(typeof salesBusinessAllowed==='function'&&salesBusinessAllowed()))){unmount();return;}if(p?.parentElement?.id==='v13-'+route)return;unmount();mount(route);};
   window.salesV4OpenFinance=function(view){window.v13Go('finance');document.getElementById('salesV4Panel')?.salesV4SelectView?.(view)};
   // Remove manager-only data from DOM on logout or role switch.
-  setInterval(()=>{if(!authorized()){unmount();document.querySelectorAll('[data-v13-view^="v4-"],[data-v4-manager-group]').forEach(n=>n.hidden=true);}},500);
+  setInterval(()=>{if(!(typeof salesBusinessAllowed==='function'&&salesBusinessAllowed()))window.salesBusinessReset();if(!authorized()){unmount();document.querySelectorAll('[data-v13-view^="v4-"],[data-v4-manager-group]').forEach(n=>n.hidden=true);}},500);
 })(window.SalesV4Core,window.createSalesV4RegisterExcel);
 })();

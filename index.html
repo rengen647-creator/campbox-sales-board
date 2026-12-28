@@ -337,6 +337,8 @@ const SUPABASE_ANON_KEY = 'sb_publishable_x1zCcIIgf7fmAEFocColrA_wEtxB4hc';
 const metricKeys=['calls','booked','meetings','offers','follow','connected'];
 const activityKeys=['calls','booked','meetings','offers','follow'];
 const metricLabels={calls:'Звонки',booked:'Назначено встреч',meetings:'Проведено встреч',offers:'КП / расчёты',follow:'Повторные контакты',connected:'Подключено лагерей'};
+let salesBusinessReady=false,salesBusinessAuthEpoch=0;
+function salesBusinessAllowed(){return salesBusinessReady&&currentProfile?.active===true&&currentProfile.role==='manager'&&!!currentUser?.id&&currentProfile.id===currentUser.id&&!document.getElementById('mainApp')?.classList.contains('hidden')}
 let sb=null,currentUser=null,currentProfile=null,selectedMonth='',selectedDate='',profiles=[],dayRows=[],monthRows=[],monthSignedContracts=[],prevMonthRows=[],checkpoints=[],monthSettings={},daySettings={};
 let saveTimer=null,isLoading=false,reflectionUserId=null,reflectionReasons=[],activeActivityMetric='calls',contractUserId=null,contractDraft=[],handoffStates=new Map(),trainingAckStates=new Map(),handoffStatusError='',coachUserId='team';
 const PERSONAL_MONTH_TARGET=5;
@@ -381,7 +383,7 @@ function packReflection(v){return JSON.stringify({__type:'daily_reflection',resu
 function reflectionState(raw){const r=parseReflection(raw),parts=[!!r.result.trim(),!!(r.blockers.trim()||r.reasons.length),!!r.tomorrow.trim()],n=parts.filter(Boolean).length;return {data:r,count:n,state:n===3?'done':n>0?'partial':'empty',label:n===3?'Готово':n>0?'Частично':'Заполнить'}}
 function setStatus(text,kind=''){const el=$('saveStatus');el.textContent=text;el.style.color=kind==='bad'?'#ff9ca8':kind==='good'?'#74e7b7':''}
 let startupTimer=null;
-function showOnly(id){['startupScreen','configScreen','authScreen','pendingScreen','mainApp','marketingApp'].forEach(x=>$(x).classList.toggle('hidden',x!==id));document.body.classList.toggle('startup-mode',id==='startupScreen');if(id!=='startupScreen'&&startupTimer!==null){clearTimeout(startupTimer);startupTimer=null;}document.body.classList.toggle('marketing-mode',id==='marketingApp');if(id!=='marketingApp')window.campboxMarketingClose?.()}
+function showOnly(id){if(id!=='mainApp'){salesBusinessReady=false;salesBusinessAuthEpoch++;window.salesBusinessReset?.();}['startupScreen','configScreen','authScreen','pendingScreen','mainApp','marketingApp'].forEach(x=>$(x).classList.toggle('hidden',x!==id));document.body.classList.toggle('startup-mode',id==='startupScreen');if(id!=='startupScreen'&&startupTimer!==null){clearTimeout(startupTimer);startupTimer=null;}document.body.classList.toggle('marketing-mode',id==='marketingApp');if(id!=='marketingApp')window.campboxMarketingClose?.()}
 function showStartupError(error){
   if(startupTimer!==null){clearTimeout(startupTimer);startupTimer=null;}
   const kind=error?.message==='CB_SDK_UNAVAILABLE'?'sdk':error?.message==='CB_BOOT_TIMEOUT'?'timeout':'session';
@@ -432,9 +434,10 @@ async function submitNewPassword(){
   showOnly('authScreen');setAuthView('loginForm');$('loginPassword').value='';
   $('loginError').className='success';$('loginError').textContent='Пароль изменён. Войди с новым паролем.';
 }
-async function logout(){if(sb)await sb.auth.signOut();currentUser=currentProfile=null;if($('mobileBar'))$('mobileBar').classList.add('hidden');showOnly('authScreen')}
+async function logout(){salesBusinessReady=false;salesBusinessAuthEpoch++;window.salesBusinessReset?.();if(sb)await sb.auth.signOut();currentUser=currentProfile=null;if($('mobileBar'))$('mobileBar').classList.add('hidden');showOnly('authScreen')}
 
 async function handleSession(session){
+  salesBusinessReady=false;const businessSessionEpoch=++salesBusinessAuthEpoch;window.salesBusinessReset?.();
   if(!session?.user){if($('mobileBar'))$('mobileBar').classList.add('hidden');showOnly('authScreen');return}
   currentUser=session.user;
   const {data,error}=await sb.from('profiles').select('*').eq('id',currentUser.id).single();
@@ -442,7 +445,7 @@ async function handleSession(session){
   currentProfile=data;
   if(!data.active){if($('mobileBar'))$('mobileBar').classList.add('hidden');showOnly('pendingScreen');return}
   if(data.role==='marketer'){if($('mobileBar'))$('mobileBar').classList.add('hidden');clearTimeout(saveTimer);saveTimer=null;showOnly('marketingApp');await window.campboxMarketingOpen();return;}
-  showOnly('mainApp');
+  showOnly('mainApp');salesBusinessReady=businessSessionEpoch===salesBusinessAuthEpoch&&currentUser?.id===session.user.id&&currentProfile?.id===session.user.id;
   if($('mobileBar'))$('mobileBar').classList.remove('hidden');
   $('currentUserName').textContent=data.full_name||currentUser.email;
   $('currentUserRole').textContent=isManager()?'Руководитель':'Сотрудник';
@@ -1014,7 +1017,7 @@ initPWA();
 
   <script src="./team-daily-cards.js?v=20261215requisites"></script>
   <script src="./os3-report.js?v=20261103signedfact"></script>
-  <script src="./ui-v13.js?v=20261215activityoutcomes"></script>
+  <script src="./ui-v13.js?v=20261228result1"></script>
   <script src="./standalone-products.js?v=20261223teamconnectionbonus"></script>
   <script src="./salary-v1.js?v=20261223teamconnectionbonus"></script>
   <script src="./finance-ledger.js?v=20261209debt1"></script>
@@ -1029,7 +1032,7 @@ initPWA();
 <script src="./retention-board.js?v=20261102"></script>
 <link rel="stylesheet" href="./sales-v4.css?v=20261209debt1">
 <link rel="stylesheet" href="./sales-design-v5.css?v=20261215activityoutcomes">
-<script src="./sales-v4.js?v=20261228plansscroll3"></script>
+<script src="./sales-v4.js?v=20261228result1"></script>
 <style id="marketingResponsiveStyle">
 html body.marketing-mode{padding:0!important;margin:0!important;min-width:0!important;background:#f4f7fb!important;color:#172c46!important;overflow-x:hidden}
 body.marketing-mode .v13-sidebar,body.marketing-mode #v13MobileNav,body.marketing-mode #v13MobileMore,body.marketing-mode #mobileBar,body.marketing-mode #retentionView{display:none!important}
