@@ -1,4 +1,4 @@
-const CACHE = 'campbox-sales-os3-signed-fact-2026-11-03b-site-bonus-2026-11-18-contracting-2026-11-24-v5-20261211opening-paytemplate-20261215activityoutcomes-20261218debtlines-marketer-sidebar3-20261221debtworktabs-20261222personalsalaryowner-20261228rollbackplans-20261228sdklocal-20261228directionplans2-20261228plansscroll3';
+const CACHE = 'campbox-sales-os3-signed-fact-2026-11-03b-site-bonus-2026-11-18-contracting-2026-11-24-v5-20261211opening-paytemplate-20261215activityoutcomes-20261218debtlines-marketer-sidebar3-20261221debtworktabs-20261222personalsalaryowner-20261228rollbackplans-20261228sdklocal-20261228directionplans2-20261228plansscroll3-20261228xss1';
 const SHELL = [
   './vendor-supabase-2-121-0.js',
   './vendor-exceljs-4-4-0.js',

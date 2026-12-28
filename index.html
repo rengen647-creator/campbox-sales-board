@@ -833,7 +833,7 @@ function renderAttention(totals,overall){
   if(bn)a.push({k:'warn',t:'Узкое место воронки',x:`${bn.label}: ${bn.v}%. Здесь сейчас теряется больше всего переходов.`});
   const under=activityKeys.filter(k=>totals[k+'P']>0).map(k=>({k,v:pct(totals[k+'F'],totals[k+'P'])})).sort((a,b)=>a.v-b.v)[0];if(under&&under.v<100)a.push({k:under.v>=70?'warn':'bad',t:'Активность дня',x:`${metricLabels[under.k]}: выполнено ${under.v}% плана.`});
   const missing=dayRows.filter(r=>reflectionState(r.comment).state!=='done').length;if(missing>0)a.push({k:'warn',t:'Итоги дня',x:`Не завершили короткий итог дня: ${missing} из ${dayRows.length}.`});
-  $('attentionList').innerHTML=a.slice(0,3).map(i=>`<div class="attention-item ${i.k}"><b>${i.t}</b>${i.x}</div>`).join('');
+  $('attentionList').innerHTML=a.slice(0,3).map(i=>`<div class="attention-item ${i.k}"><b>${esc(i.t)}</b>${esc(i.x)}</div>`).join('');
   const active=activeContractEntries(),over7=active.filter(c=>c.age>7).length;$('autoTeamSummary').textContent=`Автосводка: активности ${overall}%. Звонки ${totals.callsF}/${totals.callsP}, проведено встреч ${totals.meetingsF}/${totals.meetingsP}, КП ${totals.offersF}/${totals.offersP}, повторные контакты ${totals.followF}/${totals.followP}. Получено реквизитов: ${totals.requisitesF}. На подписании сейчас: ${active.length}${over7?` (из них >7 дней: ${over7})`:''}. Подключено сегодня: ${totals.connectedF}.`;
 }
 function renderAnalytics(totals,overall){renderPersonal();renderPace();renderActivityChart();renderConversionChart();renderCalendarHeatmap();renderAttention(totals,overall);renderSalesCoach()}
